@@ -383,7 +383,7 @@ ENOKI_INLINE int64_t mulhi_scalar(int64_t x, int64_t y) {
 }
 
 template <typename T> ENOKI_INLINE T abs_scalar(const T &a) {
-    if constexpr (std::is_signed_v<T>)
+    if constexpr (is_signed_v<T>)
         return std::abs(a);
     else
         return a;
@@ -392,7 +392,7 @@ template <typename T> ENOKI_INLINE T abs_scalar(const T &a) {
 template <typename T1, typename T2, typename T3,
           typename E = expr_t<T1, T2, T3>> ENOKI_INLINE E fmadd_scalar(T1 a1, T2 a2, T3 a3) {
 #if defined(ENOKI_X86_FMA) || defined(ENOKI_ARM_FMA)
-    if constexpr (std::is_floating_point_v<E>)
+    if constexpr (is_floating_point_v<E>)
         return (E) std::fma((E) a1, (E) a2, (E) a3);
 #endif
     return (E) a1 * (E) a2 + (E) a3;
@@ -404,12 +404,12 @@ T ceil2int_scalar(Arg x) {
     if constexpr (std::is_same_v<Arg, float>) {
         __m128 y = _mm_set_ss(x);
         if constexpr (sizeof(T) == 4) {
-            if constexpr (std::is_signed_v<T>)
+            if constexpr (is_signed_v<T>)
                 return _mm_cvt_roundss_i32(y, _MM_FROUND_TO_POS_INF | _MM_FROUND_NO_EXC);
             else
                 return _mm_cvt_roundss_u32(y, _MM_FROUND_TO_POS_INF | _MM_FROUND_NO_EXC);
         } else if constexpr (sizeof(T) == 8) {
-            if constexpr (std::is_signed_v<T>)
+            if constexpr (is_signed_v<T>)
                 return _mm_cvt_roundss_i64(y, _MM_FROUND_TO_POS_INF | _MM_FROUND_NO_EXC);
             else
                 return _mm_cvt_roundss_u64(y, _MM_FROUND_TO_POS_INF | _MM_FROUND_NO_EXC);
@@ -417,12 +417,12 @@ T ceil2int_scalar(Arg x) {
     } else if constexpr (std::is_same_v<Arg, double>) {
         __m128d y = _mm_set_sd(x);
         if constexpr (sizeof(T) == 4) {
-            if constexpr (std::is_signed_v<T>)
+            if constexpr (is_signed_v<T>)
                 return _mm_cvt_roundsd_i32(y, _MM_FROUND_TO_POS_INF | _MM_FROUND_NO_EXC);
             else
                 return _mm_cvt_roundsd_u32(y, _MM_FROUND_TO_POS_INF | _MM_FROUND_NO_EXC);
         } else if constexpr (sizeof(T) == 8) {
-            if constexpr (std::is_signed_v<T>)
+            if constexpr (is_signed_v<T>)
                 return _mm_cvt_roundsd_i64(y, _MM_FROUND_TO_POS_INF | _MM_FROUND_NO_EXC);
             else
                 return _mm_cvt_roundsd_u64(y, _MM_FROUND_TO_POS_INF | _MM_FROUND_NO_EXC);
@@ -438,12 +438,12 @@ T floor2int_scalar(Arg x) {
     if constexpr (std::is_same_v<Arg, float>) {
         __m128 y = _mm_set_ss(x);
         if constexpr (sizeof(T) == 4) {
-            if constexpr (std::is_signed_v<T>)
+            if constexpr (is_signed_v<T>)
                 return _mm_cvt_roundss_i32(y, _MM_FROUND_TO_NEG_INF | _MM_FROUND_NO_EXC);
             else
                 return _mm_cvt_roundss_u32(y, _MM_FROUND_TO_NEG_INF | _MM_FROUND_NO_EXC);
         } else if constexpr (sizeof(T) == 8) {
-            if constexpr (std::is_signed_v<T>)
+            if constexpr (is_signed_v<T>)
                 return _mm_cvt_roundss_i64(y, _MM_FROUND_TO_NEG_INF | _MM_FROUND_NO_EXC);
             else
                 return _mm_cvt_roundss_u64(y, _MM_FROUND_TO_NEG_INF | _MM_FROUND_NO_EXC);
@@ -451,12 +451,12 @@ T floor2int_scalar(Arg x) {
     } else if constexpr (std::is_same_v<Arg, double>) {
         __m128d y = _mm_set_sd(x);
         if constexpr (sizeof(T) == 4) {
-            if constexpr (std::is_signed_v<T>)
+            if constexpr (is_signed_v<T>)
                 return _mm_cvt_roundsd_i32(y, _MM_FROUND_TO_NEG_INF | _MM_FROUND_NO_EXC);
             else
                 return _mm_cvt_roundsd_u32(y, _MM_FROUND_TO_NEG_INF | _MM_FROUND_NO_EXC);
         } else if constexpr (sizeof(T) == 8) {
-            if constexpr (std::is_signed_v<T>)
+            if constexpr (is_signed_v<T>)
                 return _mm_cvt_roundsd_i64(y, _MM_FROUND_TO_NEG_INF | _MM_FROUND_NO_EXC);
             else
                 return _mm_cvt_roundsd_u64(y, _MM_FROUND_TO_NEG_INF | _MM_FROUND_NO_EXC);

@@ -169,7 +169,7 @@ struct StaticArrayBase : ArrayBase<Value_, Derived_> {
 
     /// Arithmetic unary negation operation fallback
     ENOKI_INLINE Derived neg_() const {
-        if constexpr (std::is_floating_point_v<Scalar>)
+        if constexpr (is_floating_point_v<Scalar>)
             return derived() ^ Scalar(-0.f);
         else
             return ~derived() + Scalar(1);

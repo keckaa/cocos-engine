@@ -69,7 +69,7 @@ namespace detail {
         /// Special case for arrays of pointers of classes
         static constexpr bool use_pointer_impl =
              std::is_pointer_v<Value> &&
-            !std::is_arithmetic_v<std::remove_pointer_t<Value>>;
+            !is_arithmetic_v<std::remove_pointer_t<Value>>;
 
         /// Catch-all for anything that wasn't matched so far
         static constexpr bool use_generic_impl =

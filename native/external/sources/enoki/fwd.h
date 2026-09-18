@@ -228,7 +228,7 @@
 #endif
 
 #define ENOKI_CHKSCALAR(reason)                                                \
-    if (std::is_arithmetic_v<std::decay_t<Value>>) {                           \
+    if (is_arithmetic_v<std::decay_t<Value>>) {                           \
         ENOKI_TRACK_SCALAR(reason)                                             \
     }
 
@@ -307,6 +307,46 @@ extern ENOKI_IMPORT void cuda_host_free(void *);
 
 /// Half-precision floating point value
 struct half;
+
+// Keep Enoki's custom scalar traits out of namespace std. Newer libc++
+// versions diagnose user specializations of standard type traits.
+namespace detail {
+    template <typename T>
+    struct is_floating_point_impl : std::is_floating_point<T> { };
+
+    template <typename T>
+    struct is_arithmetic_impl : std::is_arithmetic<T> { };
+
+    template <typename T>
+    struct is_signed_impl : std::is_signed<T> { };
+
+    template <>
+    struct is_floating_point_impl<half> : std::true_type { };
+
+    template <>
+    struct is_arithmetic_impl<half> : std::true_type { };
+
+    template <>
+    struct is_signed_impl<half> : std::true_type { };
+}
+
+template <typename T>
+struct is_floating_point : detail::is_floating_point_impl<std::remove_cv_t<T>> { };
+
+template <typename T>
+struct is_arithmetic : detail::is_arithmetic_impl<std::remove_cv_t<T>> { };
+
+template <typename T>
+struct is_signed : detail::is_signed_impl<std::remove_cv_t<T>> { };
+
+template <typename T>
+inline constexpr bool is_floating_point_v = is_floating_point<T>::value;
+
+template <typename T>
+inline constexpr bool is_arithmetic_v = is_arithmetic<T>::value;
+
+template <typename T>
+inline constexpr bool is_signed_v = is_signed<T>::value;
 
 template <typename T> struct MaskBit;
 

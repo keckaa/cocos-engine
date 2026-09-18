@@ -100,7 +100,7 @@ NAMESPACE_BEGIN(enoki)
 
 #define ENOKI_ROUTE_BINARY_SHIFT(name, func)                                   \
     template <typename T1, typename T2,                                        \
-              enable_if_t<std::is_arithmetic_v<scalar_t<T1>>> = 0,             \
+              enable_if_t<is_arithmetic_v<scalar_t<T1>>> = 0,             \
               enable_if_array_any_t<T1, T2> = 0>                               \
     ENOKI_INLINE auto name(const T1 &a1, const T2 &a2) {                       \
         using E = expr_t<T1, T2>;                                              \
@@ -267,7 +267,7 @@ template <typename T> auto none_inner(const T &value) {
 
 /// Floating point division
 template <typename T1, typename T2, enable_if_array_any_t<T1, T2> = 0,
-          enable_if_t<std::is_floating_point_v<scalar_t<expr_t<T1, T2>>>> = 0>
+          enable_if_t<is_floating_point_v<scalar_t<expr_t<T1, T2>>>> = 0>
 ENOKI_INLINE auto operator/(const T1 &a1, const T2 &a2) {
     using E = expr_t<T1, T2>;
     using T = expr_t<scalar_t<T1>, T2>;
@@ -283,7 +283,7 @@ ENOKI_INLINE auto operator/(const T1 &a1, const T2 &a2) {
 }
 
 template <typename T1, typename T2, enable_if_array_any_t<T1, T2> = 0,
-          enable_if_t<!std::is_floating_point_v<scalar_t<expr_t<T1, T2>>> &&
+          enable_if_t<!is_floating_point_v<scalar_t<expr_t<T1, T2>>> &&
                        is_array_v<T2>> = 0>
 ENOKI_INLINE auto operator/(const T1 &a1, const T2 &a2) {
     using E = expr_t<T1, T2>;
@@ -296,7 +296,7 @@ ENOKI_INLINE auto operator/(const T1 &a1, const T2 &a2) {
 }
 
 template <typename T1, typename T2, enable_if_array_any_t<T1, T2> = 0,
-          enable_if_t<!std::is_floating_point_v<scalar_t<expr_t<T1, T2>>> &&
+          enable_if_t<!is_floating_point_v<scalar_t<expr_t<T1, T2>>> &&
                        is_array_v<T2>> = 0>
 ENOKI_INLINE auto operator%(const T1 &a1, const T2 &a2) {
     using E = expr_t<T1, T2>;
@@ -362,9 +362,9 @@ ENOKI_INLINE Expr sign(const T &a) {
         for (size_t i = 0; i < Expr::Size; ++i)
             result.coeff(i) = sign(a.coeff(i));
         return result;
-    } else if constexpr (!std::is_signed_v<Scalar>) {
+    } else if constexpr (!is_signed_v<Scalar>) {
         return Expr(Scalar(1));
-    } else if constexpr (!std::is_floating_point_v<Scalar> || is_diff_array_v<Expr>) {
+    } else if constexpr (!is_floating_point_v<Scalar> || is_diff_array_v<Expr>) {
         return select(a < Scalar(0), Expr(Scalar(-1)), Expr(Scalar(1)));
     } else if constexpr (is_scalar_v<Expr>) {
         return std::copysign(Scalar(1), a);
@@ -378,7 +378,7 @@ ENOKI_INLINE Expr copysign(const T1 &a1, const T2 &a2) {
     using Scalar1 = scalar_t<T1>;
     using Scalar2 = scalar_t<T2>;
 
-    static_assert(std::is_same_v<Scalar1, Scalar2> || !std::is_signed_v<Scalar1>,
+    static_assert(std::is_same_v<Scalar1, Scalar2> || !is_signed_v<Scalar1>,
                   "copysign(): Incompatible input arguments!");
 
     if constexpr (!std::is_same_v<T1, Expr> || !std::is_same_v<T2, Expr>) {
@@ -388,7 +388,7 @@ ENOKI_INLINE Expr copysign(const T1 &a1, const T2 &a2) {
         for (size_t i = 0; i < Expr::Size; ++i)
             result.coeff(i) = copysign(a1.coeff(i), a2.coeff(i));
         return result;
-    } else if constexpr (!std::is_floating_point_v<Scalar1>) {
+    } else if constexpr (!is_floating_point_v<Scalar1>) {
         return select((a1 ^ a2) < Scalar1(0), a1, -a1);
     } else if constexpr (is_scalar_v<Expr>) {
         return std::copysign(a1, a2);
@@ -404,7 +404,7 @@ ENOKI_INLINE Expr copysign_neg(const T1 &a1, const T2 &a2) {
     using Scalar1 = scalar_t<T1>;
     using Scalar2 = scalar_t<T2>;
 
-    static_assert(std::is_same_v<Scalar1, Scalar2> || !std::is_signed_v<Scalar1>,
+    static_assert(std::is_same_v<Scalar1, Scalar2> || !is_signed_v<Scalar1>,
                   "copysign_neg(): Incompatible input arguments!");
 
     if constexpr (!std::is_same_v<T1, Expr> || !std::is_same_v<T2, Expr>) {
@@ -414,7 +414,7 @@ ENOKI_INLINE Expr copysign_neg(const T1 &a1, const T2 &a2) {
         for (size_t i = 0; i < Expr::Size; ++i)
             result.coeff(i) = copysign_neg(a1.coeff(i), a2.coeff(i));
         return result;
-    } else if constexpr (!std::is_floating_point_v<Scalar1>) {
+    } else if constexpr (!is_floating_point_v<Scalar1>) {
         return select((a1 ^ a2) < Scalar1(0), -a1, a1);
     } else if constexpr (is_scalar_v<Expr>) {
         return std::copysign(a1, -a2);
@@ -430,7 +430,7 @@ ENOKI_INLINE Expr mulsign(const T1 &a1, const T2 &a2) {
     using Scalar1 = scalar_t<T1>;
     using Scalar2 = scalar_t<T2>;
 
-    static_assert(std::is_same_v<Scalar1, Scalar2> || !std::is_signed_v<Scalar1>,
+    static_assert(std::is_same_v<Scalar1, Scalar2> || !is_signed_v<Scalar1>,
                   "mulsign(): Incompatible input arguments!");
 
     if constexpr (!std::is_same_v<T1, Expr> || !std::is_same_v<T2, Expr>) {
@@ -440,7 +440,7 @@ ENOKI_INLINE Expr mulsign(const T1 &a1, const T2 &a2) {
         for (size_t i = 0; i < Expr::Size; ++i)
             result.coeff(i) = mulsign(a1.coeff(i), a2.coeff(i));
         return result;
-    } else if constexpr (!std::is_floating_point_v<Scalar1>) {
+    } else if constexpr (!is_floating_point_v<Scalar1>) {
         return select(a2 < Scalar1(0), -a1, a1);
     } else if constexpr (is_scalar_v<Expr>) {
         return a1 * std::copysign(Scalar1(1), a2);
@@ -456,7 +456,7 @@ ENOKI_INLINE Expr mulsign_neg(const T1 &a1, const T2 &a2) {
     using Scalar1 = scalar_t<T1>;
     using Scalar2 = scalar_t<T2>;
 
-    static_assert(std::is_same_v<Scalar1, Scalar2> || !std::is_signed_v<Scalar1>,
+    static_assert(std::is_same_v<Scalar1, Scalar2> || !is_signed_v<Scalar1>,
                   "mulsign_neg(): Incompatible input arguments!");
 
     if constexpr (!std::is_same_v<T1, Expr> || !std::is_same_v<T2, Expr>) {
@@ -466,7 +466,7 @@ ENOKI_INLINE Expr mulsign_neg(const T1 &a1, const T2 &a2) {
         for (size_t i = 0; i < Expr::Size; ++i)
             result.coeff(i) = mulsign_neg(a1.coeff(i), a2.coeff(i));
         return result;
-    } else if constexpr (!std::is_floating_point_v<Scalar1>) {
+    } else if constexpr (!is_floating_point_v<Scalar1>) {
         return select(a2 < Scalar1(0), a1, -a1);
     } else if constexpr (is_scalar_v<Expr>) {
         return a1 * std::copysign(Scalar1(1), -a2);
@@ -1311,8 +1311,8 @@ bool allclose(const T1 &a, const T2 &b, float rtol = 1e-5f, float atol = 1e-8f,
               bool equal_nan = false) {
     auto cond = abs(a - b) <= abs(b) * rtol + atol;
 
-    if constexpr (std::is_floating_point_v<scalar_t<T1>> &&
-                  std::is_floating_point_v<scalar_t<T2>>) {
+    if constexpr (is_floating_point_v<scalar_t<T1>> &&
+                  is_floating_point_v<scalar_t<T2>>) {
         if (equal_nan)
             cond |= isnan(a) & isnan(b);
     }

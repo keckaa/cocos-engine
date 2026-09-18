@@ -236,9 +236,9 @@ struct CUDAArray : ArrayBase<value_t<Value>, CUDAArray<Value>> {
     template <typename T> CUDAArray(const CUDAArray<T> &v) {
         const char *op;
 
-        if (std::is_floating_point_v<T> && std::is_integral_v<Value>)
+        if (is_floating_point_v<T> && std::is_integral_v<Value>)
             op = "cvt.rzi.$t1.$t2 $r1, $r2";
-        else if (std::is_integral_v<T> && std::is_floating_point_v<Value>)
+        else if (std::is_integral_v<T> && is_floating_point_v<Value>)
             op = "cvt.rn.$t1.$t2 $r1, $r2";
         else
             op = "cvt.$t1.$t2 $r1, $r2";
@@ -339,7 +339,7 @@ struct CUDAArray : ArrayBase<value_t<Value>, CUDAArray<Value>> {
     }
 
     CUDAArray add_(const CUDAArray &v) const {
-        const char *op = std::is_floating_point_v<Value>
+        const char *op = is_floating_point_v<Value>
             ? "add.rn.ftz.$t1 $r1, $r2, $r3"
             : "add.$t1 $r1, $r2, $r3";
 
@@ -348,7 +348,7 @@ struct CUDAArray : ArrayBase<value_t<Value>, CUDAArray<Value>> {
     }
 
     CUDAArray sub_(const CUDAArray &v) const {
-        const char *op = std::is_floating_point_v<Value>
+        const char *op = is_floating_point_v<Value>
             ? "sub.rn.ftz.$t1 $r1, $r2, $r3"
             : "sub.$t1 $r1, $r2, $r3";
 
@@ -357,7 +357,7 @@ struct CUDAArray : ArrayBase<value_t<Value>, CUDAArray<Value>> {
     }
 
     CUDAArray mul_(const CUDAArray &v) const {
-        const char *op = std::is_floating_point_v<Value>
+        const char *op = is_floating_point_v<Value>
             ? "mul.rn.ftz.$t1 $r1, $r2, $r3"
             : "mul.lo.$t1 $r1, $r2, $r3";
 
@@ -371,7 +371,7 @@ struct CUDAArray : ArrayBase<value_t<Value>, CUDAArray<Value>> {
     }
 
     CUDAArray div_(const CUDAArray &v) const {
-        const char *op = std::is_floating_point_v<Value>
+        const char *op = is_floating_point_v<Value>
             ? "div.rn.ftz.$t1 $r1, $r2, $r3"
             : "div.$t1 $r1, $r2, $r3";
 
@@ -385,7 +385,7 @@ struct CUDAArray : ArrayBase<value_t<Value>, CUDAArray<Value>> {
     }
 
     CUDAArray fmadd_(const CUDAArray &a, const CUDAArray &b) const {
-        const char *op = std::is_floating_point_v<Value>
+        const char *op = is_floating_point_v<Value>
             ? "fma.rn.ftz.$t1 $r1, $r2, $r3, $r4"
             : "mad.lo.$t1 $r1, $r2, $r3, $r4";
 
@@ -506,7 +506,7 @@ struct CUDAArray : ArrayBase<value_t<Value>, CUDAArray<Value>> {
     }
 
     CUDAArray sr_(const CUDAArray &v) const {
-        const char *op = std::is_signed_v<Value> ? "shr.$t1 $r1, $r2, $r3"
+        const char *op = is_signed_v<Value> ? "shr.$t1 $r1, $r2, $r3"
                                                  : "shr.$b1 $r1, $r2, $r3";
         if constexpr (sizeof(Value) == 4)
             return CUDAArray::from_index_(cuda_trace_append(Type,
@@ -580,7 +580,7 @@ struct CUDAArray : ArrayBase<value_t<Value>, CUDAArray<Value>> {
     }
 
     MaskType gt_(const CUDAArray &v) const {
-        const char *op = std::is_signed_v<Value>
+        const char *op = is_signed_v<Value>
                              ? "setp.gt.$t2 $r1, $r2, $r3"
                              : "setp.hi.$t2 $r1, $r2, $r3";
         return MaskType::from_index_(cuda_trace_append(
@@ -588,7 +588,7 @@ struct CUDAArray : ArrayBase<value_t<Value>, CUDAArray<Value>> {
     }
 
     MaskType ge_(const CUDAArray &v) const {
-        const char *op = std::is_signed_v<Value>
+        const char *op = is_signed_v<Value>
                              ? "setp.ge.$t2 $r1, $r2, $r3"
                              : "setp.hs.$t2 $r1, $r2, $r3";
         return MaskType::from_index_(cuda_trace_append(
@@ -596,7 +596,7 @@ struct CUDAArray : ArrayBase<value_t<Value>, CUDAArray<Value>> {
     }
 
     MaskType lt_(const CUDAArray &v) const {
-        const char *op = std::is_signed_v<Value>
+        const char *op = is_signed_v<Value>
                              ? "setp.lt.$t2 $r1, $r2, $r3"
                              : "setp.lo.$t2 $r1, $r2, $r3";
         return MaskType::from_index_(cuda_trace_append(
@@ -604,7 +604,7 @@ struct CUDAArray : ArrayBase<value_t<Value>, CUDAArray<Value>> {
     }
 
     MaskType le_(const CUDAArray &v) const {
-        const char *op = std::is_signed_v<Value>
+        const char *op = is_signed_v<Value>
                              ? "setp.le.$t2 $r1, $r2, $r3"
                              : "setp.ls.$t2 $r1, $r2, $r3";
         return MaskType::from_index_(cuda_trace_append(

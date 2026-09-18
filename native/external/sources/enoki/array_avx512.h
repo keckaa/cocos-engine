@@ -232,14 +232,14 @@ template <bool IsMask_, typename Derived_> struct alignas(64)
     template <typename T>
     ENOKI_INLINE auto ceil2int_() const {
         if constexpr (sizeof(scalar_t<T>) == 4) {
-            if constexpr (std::is_signed_v<scalar_t<T>>)
+            if constexpr (is_signed_v<scalar_t<T>>)
                 return T(_mm512_cvt_roundps_epi32(m, _MM_FROUND_TO_POS_INF | _MM_FROUND_NO_EXC));
             else
                 return T(_mm512_cvt_roundps_epu32(m, _MM_FROUND_TO_POS_INF | _MM_FROUND_NO_EXC));
         } else {
             #if defined(ENOKI_X86_AVX512DQ)
                 using A = typename T::Array1;
-                if constexpr (std::is_signed_v<scalar_t<T>>)
+                if constexpr (is_signed_v<scalar_t<T>>)
                     return T(
                         A(_mm512_cvt_roundps_epi64(low(derived()).m, _MM_FROUND_TO_POS_INF | _MM_FROUND_NO_EXC)),
                         A(_mm512_cvt_roundps_epi64(high(derived()).m, _MM_FROUND_TO_POS_INF | _MM_FROUND_NO_EXC))
@@ -258,7 +258,7 @@ template <bool IsMask_, typename Derived_> struct alignas(64)
     template <typename T>
     ENOKI_INLINE auto floor2int_() const {
         if constexpr (sizeof(scalar_t<T>) == 4) {
-            if constexpr (std::is_signed_v<scalar_t<T>>)
+            if constexpr (is_signed_v<scalar_t<T>>)
                 return T(_mm512_cvt_roundps_epi32(m, _MM_FROUND_TO_NEG_INF | _MM_FROUND_NO_EXC));
             else
                 return T(_mm512_cvt_roundps_epu32(m, _MM_FROUND_TO_NEG_INF | _MM_FROUND_NO_EXC));
@@ -266,7 +266,7 @@ template <bool IsMask_, typename Derived_> struct alignas(64)
             #if defined(ENOKI_X86_AVX512DQ)
                 using A = typename T::Array1;
 
-                if constexpr (std::is_signed_v<scalar_t<T>>)
+                if constexpr (is_signed_v<scalar_t<T>>)
                     return T(
                         A(_mm512_cvt_roundps_epi64(low(derived()).m, _MM_FROUND_TO_NEG_INF | _MM_FROUND_NO_EXC)),
                         A(_mm512_cvt_roundps_epi64(high(derived()).m, _MM_FROUND_TO_NEG_INF | _MM_FROUND_NO_EXC))
@@ -739,13 +739,13 @@ template <bool IsMask_, typename Derived_> struct alignas(64)
     template <typename T>
     ENOKI_INLINE auto ceil2int_() const {
         if constexpr (sizeof(scalar_t<T>) == 4) {
-            if constexpr (std::is_signed_v<scalar_t<T>>)
+            if constexpr (is_signed_v<scalar_t<T>>)
                 return T(_mm512_cvt_roundpd_epi32(m, _MM_FROUND_TO_POS_INF | _MM_FROUND_NO_EXC));
             else
                 return T(_mm512_cvt_roundpd_epu32(m, _MM_FROUND_TO_POS_INF | _MM_FROUND_NO_EXC));
         } else {
             #if defined(ENOKI_X86_AVX512DQ)
-                if constexpr (std::is_signed_v<scalar_t<T>>)
+                if constexpr (is_signed_v<scalar_t<T>>)
                     return T(_mm512_cvt_roundpd_epi64(m, _MM_FROUND_TO_POS_INF | _MM_FROUND_NO_EXC));
                 else
                     return T(_mm512_cvt_roundpd_epu64(m, _MM_FROUND_TO_POS_INF | _MM_FROUND_NO_EXC));
@@ -758,13 +758,13 @@ template <bool IsMask_, typename Derived_> struct alignas(64)
     template <typename T>
     ENOKI_INLINE auto floor2int_() const {
         if constexpr (sizeof(scalar_t<T>) == 4) {
-            if constexpr (std::is_signed_v<scalar_t<T>>)
+            if constexpr (is_signed_v<scalar_t<T>>)
                 return T(_mm512_cvt_roundpd_epi32(m, _MM_FROUND_TO_NEG_INF | _MM_FROUND_NO_EXC));
             else
                 return T(_mm512_cvt_roundpd_epu32(m, _MM_FROUND_TO_NEG_INF | _MM_FROUND_NO_EXC));
         } else {
             #if defined(ENOKI_X86_AVX512DQ)
-                if constexpr (std::is_signed_v<scalar_t<T>>)
+                if constexpr (is_signed_v<scalar_t<T>>)
                     return T(_mm512_cvt_roundpd_epi64(m, _MM_FROUND_TO_NEG_INF | _MM_FROUND_NO_EXC));
                 else
                     return T(_mm512_cvt_roundpd_epu64(m, _MM_FROUND_TO_NEG_INF | _MM_FROUND_NO_EXC));
@@ -1083,12 +1083,12 @@ template <typename Value_, bool IsMask_, typename Derived_> struct alignas(64)
     ENOKI_CONVERT(uint32_t) : m(a.derived().m) { }
 
     ENOKI_CONVERT(float) {
-        m = std::is_signed_v<Value> ? _mm512_cvttps_epi32(a.derived().m)
+        m = is_signed_v<Value> ? _mm512_cvttps_epi32(a.derived().m)
                                     : _mm512_cvttps_epu32(a.derived().m);
     }
 
     ENOKI_CONVERT(double) {
-        m = std::is_signed_v<Value>
+        m = is_signed_v<Value>
                 ? detail::concat(_mm512_cvttpd_epi32(low(a).m),
                                  _mm512_cvttpd_epi32(high(a).m))
                 : detail::concat(_mm512_cvttpd_epu32(low(a).m),
@@ -1181,7 +1181,7 @@ template <typename Value_, bool IsMask_, typename Derived_> struct alignas(64)
     }
 
     template <size_t k> ENOKI_INLINE Derived sr_() const {
-        return std::is_signed_v<Value> ? _mm512_srai_epi32(m, (int) k)
+        return is_signed_v<Value> ? _mm512_srai_epi32(m, (int) k)
                                        : _mm512_srli_epi32(m, (int) k);
     }
 
@@ -1190,7 +1190,7 @@ template <typename Value_, bool IsMask_, typename Derived_> struct alignas(64)
     }
 
     ENOKI_INLINE Derived sr_(size_t k) const {
-        return std::is_signed_v<Value>
+        return is_signed_v<Value>
                    ? _mm512_sra_epi32(m, _mm_set1_epi64x((long long) k))
                    : _mm512_srl_epi32(m, _mm_set1_epi64x((long long) k));
     }
@@ -1200,7 +1200,7 @@ template <typename Value_, bool IsMask_, typename Derived_> struct alignas(64)
     }
 
     ENOKI_INLINE Derived sr_(Ref k) const {
-        return std::is_signed_v<Value> ? _mm512_srav_epi32(m, k.m)
+        return is_signed_v<Value> ? _mm512_srav_epi32(m, k.m)
                                        : _mm512_srlv_epi32(m, k.m);
     }
 
@@ -1221,17 +1221,17 @@ template <typename Value_, bool IsMask_, typename Derived_> struct alignas(64)
     ENOKI_INLINE auto neq_(Ref a) const { return mask_t<Derived>::from_k(_mm512_cmp_epi32_mask(m, a.m, _MM_CMPINT_NE)); }
 
     ENOKI_INLINE Derived min_(Ref a) const {
-        return std::is_signed_v<Value> ? _mm512_min_epi32(a.m, m)
+        return is_signed_v<Value> ? _mm512_min_epi32(a.m, m)
                                        : _mm512_min_epu32(a.m, m);
     }
 
     ENOKI_INLINE Derived max_(Ref a) const {
-        return std::is_signed_v<Value> ? _mm512_max_epi32(a.m, m)
+        return is_signed_v<Value> ? _mm512_max_epi32(a.m, m)
                                        : _mm512_max_epu32(a.m, m);
     }
 
     ENOKI_INLINE Derived abs_() const {
-        return std::is_signed_v<Value> ? _mm512_abs_epi32(m) : m;
+        return is_signed_v<Value> ? _mm512_abs_epi32(m) : m;
     }
 
     template <typename Mask>
@@ -1258,7 +1258,7 @@ template <typename Value_, bool IsMask_, typename Derived_> struct alignas(64)
         auto blend = mask_t<Derived>::from_k(0b0101010101010101);
         Derived even, odd;
 
-        if constexpr (std::is_signed_v<Value>) {
+        if constexpr (is_signed_v<Value>) {
             even.m = _mm512_srli_epi64(_mm512_mul_epi32(m, a.m), 32);
             odd.m = _mm512_mul_epi32(_mm512_srli_epi64(m, 32),
                                      _mm512_srli_epi64(a.m, 32));
@@ -1475,7 +1475,7 @@ template <typename Value_, bool IsMask_, typename Derived_> struct alignas(64)
 
 #if defined(ENOKI_X86_AVX512DQ)
     ENOKI_CONVERT(float) {
-        m = std::is_signed_v<Value> ? _mm512_cvttps_epi64(a.derived().m)
+        m = is_signed_v<Value> ? _mm512_cvttps_epi64(a.derived().m)
                                     : _mm512_cvttps_epu64(a.derived().m);
     }
 #else
@@ -1497,7 +1497,7 @@ template <typename Value_, bool IsMask_, typename Derived_> struct alignas(64)
 
         auto result = select(shift > 0, mant >> abs_shift, mant << abs_shift);
 
-        if constexpr (std::is_signed_v<Value>)
+        if constexpr (is_signed_v<Value>)
             result[a < 0] = -result;
 
         m = result.m;
@@ -1512,7 +1512,7 @@ template <typename Value_, bool IsMask_, typename Derived_> struct alignas(64)
 
 #if defined(ENOKI_X86_AVX512DQ)
     ENOKI_CONVERT(double) {
-        m = std::is_signed_v<Value> ? _mm512_cvttpd_epi64(a.derived().m)
+        m = is_signed_v<Value> ? _mm512_cvttpd_epi64(a.derived().m)
                                     : _mm512_cvttpd_epu64(a.derived().m);
     }
 #else
@@ -1533,7 +1533,7 @@ template <typename Value_, bool IsMask_, typename Derived_> struct alignas(64)
 
         auto result = select(shift > 0, mant >> abs_shift, mant << abs_shift);
 
-        if constexpr (std::is_signed_v<Value>)
+        if constexpr (is_signed_v<Value>)
             result[a < 0] = -result;
 
         m = result.m;
@@ -1629,7 +1629,7 @@ template <typename Value_, bool IsMask_, typename Derived_> struct alignas(64)
     }
 
     template <size_t k> ENOKI_INLINE Derived sr_() const {
-        return std::is_signed_v<Value> ? _mm512_srai_epi64(m, (int) k)
+        return is_signed_v<Value> ? _mm512_srai_epi64(m, (int) k)
                                        : _mm512_srli_epi64(m, (int) k);
     }
 
@@ -1638,7 +1638,7 @@ template <typename Value_, bool IsMask_, typename Derived_> struct alignas(64)
     }
 
     ENOKI_INLINE Derived sr_(size_t k) const {
-        return std::is_signed_v<Value>
+        return is_signed_v<Value>
                    ? _mm512_sra_epi64(m, _mm_set1_epi64x((long long) k))
                    : _mm512_srl_epi64(m, _mm_set1_epi64x((long long) k));
     }
@@ -1648,7 +1648,7 @@ template <typename Value_, bool IsMask_, typename Derived_> struct alignas(64)
     }
 
     ENOKI_INLINE Derived sr_(Ref k) const {
-        return std::is_signed_v<Value> ? _mm512_srav_epi64(m, k.m)
+        return is_signed_v<Value> ? _mm512_srav_epi64(m, k.m)
                                        : _mm512_srlv_epi64(m, k.m);
     }
 
@@ -1669,17 +1669,17 @@ template <typename Value_, bool IsMask_, typename Derived_> struct alignas(64)
     ENOKI_INLINE auto neq_(Ref a) const { return mask_t<Derived>::from_k(_mm512_cmp_epi64_mask(m, a.m, _MM_CMPINT_NE)); }
 
     ENOKI_INLINE Derived min_(Ref a) const {
-        return std::is_signed_v<Value> ? _mm512_min_epi64(a.m, m)
+        return is_signed_v<Value> ? _mm512_min_epi64(a.m, m)
                                        : _mm512_min_epu64(a.m, m);
     }
 
     ENOKI_INLINE Derived max_(Ref a) const {
-        return std::is_signed_v<Value> ? _mm512_max_epi64(a.m, m)
+        return is_signed_v<Value> ? _mm512_max_epi64(a.m, m)
                                        : _mm512_max_epu64(a.m, m);
     }
 
     ENOKI_INLINE Derived abs_() const {
-        return std::is_signed_v<Value> ? _mm512_abs_epi64(m) : m;
+        return is_signed_v<Value> ? _mm512_abs_epi64(m) : m;
     }
 
     template <typename Mask>

@@ -573,7 +573,7 @@ template <typename Value_, bool IsMask_, typename Derived_> struct ENOKI_MAY_ALI
 
     ENOKI_CONVERT(int32_t) : m(a.derived().m) { }
     ENOKI_CONVERT(uint32_t) : m(a.derived().m) { }
-    ENOKI_CONVERT(float) : m(std::is_signed_v<Value> ?
+    ENOKI_CONVERT(float) : m(is_signed_v<Value> ?
           vreinterpretq_u32_s32(vcvtq_s32_f32(a.derived().m))
         : vcvtq_u32_f32(a.derived().m)) { }
 #if defined(ENOKI_ARM_64)
@@ -647,28 +647,28 @@ template <typename Value_, bool IsMask_, typename Derived_> struct ENOKI_MAY_ALI
     template <typename T> ENOKI_INLINE Derived xor_(const T &a) const { return veorq_u32(m, a.m); }
 
     ENOKI_INLINE auto lt_(Ref a) const {
-        if constexpr (std::is_signed_v<Value>)
+        if constexpr (is_signed_v<Value>)
             return mask_t<Derived>(vcltq_s32(vreinterpretq_s32_u32(m), vreinterpretq_s32_u32(a.m)));
         else
             return mask_t<Derived>(vcltq_u32(m, a.m));
     }
 
     ENOKI_INLINE auto gt_(Ref a) const {
-        if constexpr (std::is_signed_v<Value>)
+        if constexpr (is_signed_v<Value>)
             return mask_t<Derived>(vcgtq_s32(vreinterpretq_s32_u32(m), vreinterpretq_s32_u32(a.m)));
         else
             return mask_t<Derived>(vcgtq_u32(m, a.m));
     }
 
     ENOKI_INLINE auto le_(Ref a) const {
-        if constexpr (std::is_signed_v<Value>)
+        if constexpr (is_signed_v<Value>)
             return mask_t<Derived>(vcleq_s32(vreinterpretq_s32_u32(m), vreinterpretq_s32_u32(a.m)));
         else
             return mask_t<Derived>(vcleq_u32(m, a.m));
     }
 
     ENOKI_INLINE auto ge_(Ref a) const {
-        if constexpr (std::is_signed_v<Value>)
+        if constexpr (is_signed_v<Value>)
             return mask_t<Derived>(vcgeq_s32(vreinterpretq_s32_u32(m), vreinterpretq_s32_u32(a.m)));
         else
             return mask_t<Derived>(vcgeq_u32(m, a.m));
@@ -678,7 +678,7 @@ template <typename Value_, bool IsMask_, typename Derived_> struct ENOKI_MAY_ALI
     ENOKI_INLINE auto neq_(Ref a) const { return mask_t<Derived>(vmvnq_u32(vceqq_u32(m, a.m))); }
 
     ENOKI_INLINE Derived abs_() const {
-        if (!std::is_signed<Value>())
+        if (!is_signed<Value>())
             return m;
         return vreinterpretq_u32_s32(vabsq_s32(vreinterpretq_s32_u32(m)));
     }
@@ -690,14 +690,14 @@ template <typename Value_, bool IsMask_, typename Derived_> struct ENOKI_MAY_ALI
     ENOKI_INLINE Derived not_()      const { return vmvnq_u32(m); }
 
     ENOKI_INLINE Derived max_(Ref b) const {
-        if constexpr (std::is_signed_v<Value>)
+        if constexpr (is_signed_v<Value>)
             return vreinterpretq_u32_s32(vmaxq_s32(vreinterpretq_s32_u32(b.m), vreinterpretq_s32_u32(m)));
         else
             return vmaxq_u32(b.m, m);
     }
 
     ENOKI_INLINE Derived min_(Ref b) const {
-        if constexpr (std::is_signed_v<Value>)
+        if constexpr (is_signed_v<Value>)
             return vreinterpretq_u32_s32(vminq_s32(vreinterpretq_s32_u32(b.m), vreinterpretq_s32_u32(m)));
         else
             return vminq_u32(b.m, m);
@@ -712,7 +712,7 @@ template <typename Value_, bool IsMask_, typename Derived_> struct ENOKI_MAY_ALI
         if constexpr (Imm == 0) {
             return derived();
         } else {
-            if constexpr (std::is_signed_v<Value>)
+            if constexpr (is_signed_v<Value>)
                 return vreinterpretq_u32_s32(
                     vshrq_n_s32(vreinterpretq_s32_u32(m), (int) Imm));
             else
@@ -728,7 +728,7 @@ template <typename Value_, bool IsMask_, typename Derived_> struct ENOKI_MAY_ALI
     }
 
     ENOKI_INLINE Derived sr_(size_t k) const {
-        if constexpr (std::is_signed_v<Value>)
+        if constexpr (is_signed_v<Value>)
             return vreinterpretq_u32_s32(
                 vshlq_s32(vreinterpretq_s32_u32(m), vdupq_n_s32(-(int) k)));
         else
@@ -740,7 +740,7 @@ template <typename Value_, bool IsMask_, typename Derived_> struct ENOKI_MAY_ALI
     }
 
     ENOKI_INLINE Derived sr_(Ref a) const {
-        if constexpr (std::is_signed_v<Value>)
+        if constexpr (is_signed_v<Value>)
             return vreinterpretq_u32_s32(
                 vshlq_s32(vreinterpretq_s32_u32(m),
                           vnegq_s32(vreinterpretq_s32_u32(a.m))));
@@ -755,7 +755,7 @@ template <typename Value_, bool IsMask_, typename Derived_> struct ENOKI_MAY_ALI
 #if defined(ENOKI_ARM_64)
     ENOKI_INLINE Derived mulhi_(Ref a) const {
     uint32x4_t ll, hh;
-        if constexpr (std::is_signed_v<Value>) {
+        if constexpr (is_signed_v<Value>) {
             int64x2_t l = vmull_s32(vreinterpret_s32_u32(vget_low_u32(m)),
                                     vreinterpret_s32_u32(vget_low_u32(a.m)));
 
@@ -848,14 +848,14 @@ template <typename Value_, bool IsMask_, typename Derived_> struct ENOKI_MAY_ALI
 
 #if defined(ENOKI_ARM_64)
     ENOKI_INLINE Value hmax_() const {
-        if constexpr (std::is_signed_v<Value>)
+        if constexpr (is_signed_v<Value>)
             return Value(vmaxvq_s32(vreinterpretq_s32_u32(m)));
         else
             return Value(vmaxvq_u32(m));
     }
 
     ENOKI_INLINE Value hmin_() const {
-        if constexpr (std::is_signed_v<Value>)
+        if constexpr (is_signed_v<Value>)
             return Value(vminvq_s32(vreinterpretq_s32_u32(m)));
         else
             return Value(vminvq_u32(m));
@@ -936,7 +936,7 @@ template <typename Value_, bool IsMask_, typename Derived_> struct ENOKI_MAY_ALI
 
     ENOKI_CONVERT(int64_t) : m(a.derived().m) { }
     ENOKI_CONVERT(uint64_t) : m(a.derived().m) { }
-    ENOKI_CONVERT(double) : m(std::is_signed_v<Value> ?
+    ENOKI_CONVERT(double) : m(is_signed_v<Value> ?
           vreinterpretq_u64_s64(vcvtq_s64_f64(a.derived().m))
         : vcvtq_u64_f64(a.derived().m)) { }
 
@@ -1029,28 +1029,28 @@ template <typename Value_, bool IsMask_, typename Derived_> struct ENOKI_MAY_ALI
     template <typename T> ENOKI_INLINE Derived xor_(const T &a) const { return veorq_u64(m, a.m); }
 
     ENOKI_INLINE auto lt_(Ref a) const {
-        if constexpr (std::is_signed_v<Value>)
+        if constexpr (is_signed_v<Value>)
             return mask_t<Derived>(vcltq_s64(vreinterpretq_s64_u64(m), vreinterpretq_s64_u64(a.m)));
         else
             return mask_t<Derived>(vcltq_u64(m, a.m));
     }
 
     ENOKI_INLINE auto gt_(Ref a) const {
-        if constexpr (std::is_signed_v<Value>)
+        if constexpr (is_signed_v<Value>)
             return mask_t<Derived>(vcgtq_s64(vreinterpretq_s64_u64(m), vreinterpretq_s64_u64(a.m)));
         else
             return mask_t<Derived>(vcgtq_u64(m, a.m));
     }
 
     ENOKI_INLINE auto le_(Ref a) const {
-        if constexpr (std::is_signed_v<Value>)
+        if constexpr (is_signed_v<Value>)
             return mask_t<Derived>(vcleq_s64(vreinterpretq_s64_u64(m), vreinterpretq_s64_u64(a.m)));
         else
             return mask_t<Derived>(vcleq_u64(m, a.m));
     }
 
     ENOKI_INLINE auto ge_(Ref a) const {
-        if constexpr (std::is_signed_v<Value>)
+        if constexpr (is_signed_v<Value>)
             return mask_t<Derived>(vcgeq_s64(vreinterpretq_s64_u64(m), vreinterpretq_s64_u64(a.m)));
         else
             return mask_t<Derived>(vcgeq_u64(m, a.m));
@@ -1060,7 +1060,7 @@ template <typename Value_, bool IsMask_, typename Derived_> struct ENOKI_MAY_ALI
     ENOKI_INLINE auto neq_(Ref a) const { return mask_t<Derived>(vmvnq_u64(vceqq_u64(m, a.m))); }
 
     ENOKI_INLINE Derived abs_() const {
-        if (!std::is_signed<Value>())
+        if (!is_signed<Value>())
             return m;
         return vreinterpretq_u64_s64(vabsq_s64(vreinterpretq_s64_u64(m)));
     }
@@ -1083,7 +1083,7 @@ template <typename Value_, bool IsMask_, typename Derived_> struct ENOKI_MAY_ALI
         if constexpr (Imm == 0) {
             return derived();
         } else {
-            if constexpr (std::is_signed_v<Value>)
+            if constexpr (is_signed_v<Value>)
                 return vreinterpretq_u64_s64(
                     vshrq_n_s64(vreinterpretq_s64_u64(m), (int) Imm));
             else
@@ -1099,7 +1099,7 @@ template <typename Value_, bool IsMask_, typename Derived_> struct ENOKI_MAY_ALI
     }
 
     ENOKI_INLINE Derived sr_(size_t k) const {
-        if constexpr (std::is_signed_v<Value>)
+        if constexpr (is_signed_v<Value>)
             return vreinterpretq_u64_s64(
                 vshlq_s64(vreinterpretq_s64_u64(m), vdupq_n_s64(-(int) k)));
         else
@@ -1111,7 +1111,7 @@ template <typename Value_, bool IsMask_, typename Derived_> struct ENOKI_MAY_ALI
     }
 
     ENOKI_INLINE Derived sr_(Ref a) const {
-        if constexpr (std::is_signed_v<Value>)
+        if constexpr (is_signed_v<Value>)
             return vreinterpretq_u64_s64(
                 vshlq_s64(vreinterpretq_s64_u64(m),
                           vnegq_s64(vreinterpretq_s64_u64(a.m))));

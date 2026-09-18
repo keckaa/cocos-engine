@@ -188,7 +188,7 @@ struct divisor<T, UseIntrinsic, enable_if_t<std::is_unsigned_v<T>>> {
 } ENOKI_PACK;
 
 template <typename T, bool UseIntrinsic>
-struct divisor<T, UseIntrinsic, enable_if_t<std::is_signed_v<T>>> {
+struct divisor<T, UseIntrinsic, enable_if_t<is_signed_v<T>>> {
     using U = std::make_unsigned_t<T>;
 
     T multiplier;

@@ -141,7 +141,7 @@ public:
     static constexpr bool IsCUDA = is_cuda_array_v<Type>;
     static constexpr bool IsDiff = true;
     static constexpr bool Enabled =
-        std::is_floating_point_v<scalar_t<Type>> && !is_mask_v<Type>;
+        is_floating_point_v<scalar_t<Type>> && !is_mask_v<Type>;
 
     template <typename T>
     using ReplaceValue = DiffArray<replace_scalar_t<Type, T, false>>;
@@ -351,7 +351,7 @@ public:
     }
 
     DiffArray sqrt_() const {
-        if constexpr (is_mask_v<Type> || !std::is_floating_point_v<Scalar>) {
+        if constexpr (is_mask_v<Type> || !is_floating_point_v<Scalar>) {
             fail_unsupported("sqrt_");
         } else {
             Index index_new = 0;
@@ -364,7 +364,7 @@ public:
     }
 
     DiffArray cbrt_() const {
-        if constexpr (is_mask_v<Type> || !std::is_floating_point_v<Scalar>) {
+        if constexpr (is_mask_v<Type> || !is_floating_point_v<Scalar>) {
             fail_unsupported("cbrt_");
         } else {
             Index index_new = 0;
@@ -377,7 +377,7 @@ public:
     }
 
     DiffArray rcp_() const {
-        if constexpr (is_mask_v<Type> || !std::is_floating_point_v<Scalar>) {
+        if constexpr (is_mask_v<Type> || !is_floating_point_v<Scalar>) {
             fail_unsupported("rcp_");
         } else {
             Index index_new = 0;
@@ -390,7 +390,7 @@ public:
     }
 
     DiffArray rsqrt_() const {
-        if constexpr (is_mask_v<Type> || !std::is_floating_point_v<Scalar>) {
+        if constexpr (is_mask_v<Type> || !is_floating_point_v<Scalar>) {
             fail_unsupported("rsqrt_");
         } else {
             Index index_new = 0;
@@ -453,28 +453,28 @@ public:
     }
 
     DiffArray floor_() const {
-        if constexpr (is_mask_v<Type> || !std::is_floating_point_v<Scalar>)
+        if constexpr (is_mask_v<Type> || !is_floating_point_v<Scalar>)
             fail_unsupported("floor_");
         else
             return DiffArray::create(0, floor(m_value));
     }
 
     DiffArray ceil_() const {
-        if constexpr (is_mask_v<Type> || !std::is_floating_point_v<Scalar>)
+        if constexpr (is_mask_v<Type> || !is_floating_point_v<Scalar>)
             fail_unsupported("ceil_");
         else
             return DiffArray::create(0, ceil(m_value));
     }
 
     DiffArray trunc_() const {
-        if constexpr (is_mask_v<Type> || !std::is_floating_point_v<Scalar>)
+        if constexpr (is_mask_v<Type> || !is_floating_point_v<Scalar>)
             fail_unsupported("trunc_");
         else
             return DiffArray::create(0, trunc(m_value));
     }
 
     DiffArray round_() const {
-        if constexpr (is_mask_v<Type> || !std::is_floating_point_v<Scalar>)
+        if constexpr (is_mask_v<Type> || !is_floating_point_v<Scalar>)
             fail_unsupported("round_");
         else
             return DiffArray::create(0, round(m_value));
@@ -489,7 +489,7 @@ public:
     }
 
     DiffArray sin_() const {
-        if constexpr (is_mask_v<Type> || !std::is_floating_point_v<Scalar>) {
+        if constexpr (is_mask_v<Type> || !is_floating_point_v<Scalar>) {
             fail_unsupported("sin_");
         } else {
             Index index_new = 0;
@@ -501,7 +501,7 @@ public:
     }
 
     DiffArray cos_() const {
-        if constexpr (is_mask_v<Type> || !std::is_floating_point_v<Scalar>) {
+        if constexpr (is_mask_v<Type> || !is_floating_point_v<Scalar>) {
             fail_unsupported("cos_");
         } else {
             Index index_new = 0;
@@ -513,7 +513,7 @@ public:
     }
 
     std::pair<DiffArray, DiffArray> sincos_() const {
-        if constexpr (is_mask_v<Type> || !std::is_floating_point_v<Scalar>) {
+        if constexpr (is_mask_v<Type> || !is_floating_point_v<Scalar>) {
             fail_unsupported("sincos_");
         } else {
             Index index_new_s = 0, index_new_c = 0;
@@ -530,7 +530,7 @@ public:
     }
 
     DiffArray tan_() const {
-        if constexpr (is_mask_v<Type> || !std::is_floating_point_v<Scalar>) {
+        if constexpr (is_mask_v<Type> || !is_floating_point_v<Scalar>) {
             fail_unsupported("tan_");
         } else {
             Index index_new = 0;
@@ -542,7 +542,7 @@ public:
     }
 
     DiffArray csc_() const {
-        if constexpr (is_mask_v<Type> || !std::is_floating_point_v<Scalar>) {
+        if constexpr (is_mask_v<Type> || !is_floating_point_v<Scalar>) {
             fail_unsupported("csc_");
         } else {
             Index index_new = 0;
@@ -555,7 +555,7 @@ public:
     }
 
     DiffArray sec_() const {
-        if constexpr (is_mask_v<Type> || !std::is_floating_point_v<Scalar>) {
+        if constexpr (is_mask_v<Type> || !is_floating_point_v<Scalar>) {
             fail_unsupported("sec_");
         } else {
             Index index_new = 0;
@@ -568,7 +568,7 @@ public:
     }
 
     DiffArray cot_() const {
-        if constexpr (is_mask_v<Type> || !std::is_floating_point_v<Scalar>) {
+        if constexpr (is_mask_v<Type> || !is_floating_point_v<Scalar>) {
             fail_unsupported("cot_");
         } else {
             Index index_new = 0;
@@ -580,7 +580,7 @@ public:
     }
 
     DiffArray asin_() const {
-        if constexpr (is_mask_v<Type> || !std::is_floating_point_v<Scalar>) {
+        if constexpr (is_mask_v<Type> || !is_floating_point_v<Scalar>) {
             fail_unsupported("asin_");
         } else {
             Index index_new = 0;
@@ -592,7 +592,7 @@ public:
     }
 
     DiffArray acos_() const {
-        if constexpr (is_mask_v<Type> || !std::is_floating_point_v<Scalar>) {
+        if constexpr (is_mask_v<Type> || !is_floating_point_v<Scalar>) {
             fail_unsupported("acos_");
         } else {
             Index index_new = 0;
@@ -604,7 +604,7 @@ public:
     }
 
     DiffArray atan_() const {
-        if constexpr (is_mask_v<Type> || !std::is_floating_point_v<Scalar>) {
+        if constexpr (is_mask_v<Type> || !is_floating_point_v<Scalar>) {
             fail_unsupported("atan_");
         } else {
             Index index_new = 0;
@@ -616,7 +616,7 @@ public:
     }
 
     DiffArray atan2_(const DiffArray &x) const {
-        if constexpr (is_mask_v<Type> || !std::is_floating_point_v<Scalar>) {
+        if constexpr (is_mask_v<Type> || !is_floating_point_v<Scalar>) {
             fail_unsupported("atan2_");
         } else {
             Index index_new = 0;
@@ -633,7 +633,7 @@ public:
     }
 
     DiffArray sinh_() const {
-        if constexpr (is_mask_v<Type> || !std::is_floating_point_v<Scalar>) {
+        if constexpr (is_mask_v<Type> || !is_floating_point_v<Scalar>) {
             fail_unsupported("sinh_");
         } else {
             Index index_new = 0;
@@ -645,7 +645,7 @@ public:
     }
 
     DiffArray cosh_() const {
-        if constexpr (is_mask_v<Type> || !std::is_floating_point_v<Scalar>) {
+        if constexpr (is_mask_v<Type> || !is_floating_point_v<Scalar>) {
             fail_unsupported("cosh_");
         } else {
             Index index_new = 0;
@@ -657,7 +657,7 @@ public:
     }
 
     DiffArray csch_() const {
-        if constexpr (is_mask_v<Type> || !std::is_floating_point_v<Scalar>) {
+        if constexpr (is_mask_v<Type> || !is_floating_point_v<Scalar>) {
             fail_unsupported("csch_");
         } else {
             Index index_new = 0;
@@ -670,7 +670,7 @@ public:
     }
 
     DiffArray sech_() const {
-        if constexpr (is_mask_v<Type> || !std::is_floating_point_v<Scalar>) {
+        if constexpr (is_mask_v<Type> || !is_floating_point_v<Scalar>) {
             fail_unsupported("sech_");
         } else {
             Index index_new = 0;
@@ -683,7 +683,7 @@ public:
     }
 
     DiffArray tanh_() const {
-        if constexpr (is_mask_v<Type> || !std::is_floating_point_v<Scalar>) {
+        if constexpr (is_mask_v<Type> || !is_floating_point_v<Scalar>) {
             fail_unsupported("tanh_");
         } else {
             Index index_new = 0;
@@ -696,7 +696,7 @@ public:
     }
 
     DiffArray asinh_() const {
-        if constexpr (is_mask_v<Type> || !std::is_floating_point_v<Scalar>) {
+        if constexpr (is_mask_v<Type> || !is_floating_point_v<Scalar>) {
             fail_unsupported("asinh_");
         } else {
             Index index_new = 0;
@@ -708,7 +708,7 @@ public:
     }
 
     DiffArray acosh_() const {
-        if constexpr (is_mask_v<Type> || !std::is_floating_point_v<Scalar>) {
+        if constexpr (is_mask_v<Type> || !is_floating_point_v<Scalar>) {
             fail_unsupported("acosh_");
         } else {
             Index index_new = 0;
@@ -720,7 +720,7 @@ public:
     }
 
     DiffArray atanh_() const {
-        if constexpr (is_mask_v<Type> || !std::is_floating_point_v<Scalar>) {
+        if constexpr (is_mask_v<Type> || !is_floating_point_v<Scalar>) {
             fail_unsupported("atanh_");
         } else {
             Index index_new = 0;
@@ -732,7 +732,7 @@ public:
     }
 
     DiffArray exp_() const {
-        if constexpr (is_mask_v<Type> || !std::is_floating_point_v<Scalar>) {
+        if constexpr (is_mask_v<Type> || !is_floating_point_v<Scalar>) {
             fail_unsupported("exp_");
         } else {
             Index index_new = 0;
@@ -745,7 +745,7 @@ public:
     }
 
     DiffArray log_() const {
-        if constexpr (is_mask_v<Type> || !std::is_floating_point_v<Scalar>) {
+        if constexpr (is_mask_v<Type> || !is_floating_point_v<Scalar>) {
             fail_unsupported("log_");
         } else {
             Index index_new = 0;

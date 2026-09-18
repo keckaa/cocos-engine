@@ -34,7 +34,7 @@
 static const float g = 9.80665;
 static const float radToDeg = (180 / M_PI);
 
-@interface CCMotionDispatcher : NSObject <UIAccelerometerDelegate> {
+@interface CCMotionDispatcher : NSObject {
     CMMotionManager *_motionManager;
     cc::IAccelerometer::MotionValue _motionValue;
     float _interval; // unit: seconds
