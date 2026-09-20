@@ -94,6 +94,7 @@ public:
     /**
      * Upload one tightly described RGBA frame through the engine gfx boundary.
      * The source buffer is consumed during this call and is not retained.
+     * Call this from the game/render update thread, not a decoder worker thread.
      */
     bool uploadRGBAFrame(const uint8_t *source, uint32_t width, uint32_t height, uint32_t rowStridePixels);
 

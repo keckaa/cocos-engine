@@ -86,13 +86,19 @@ gfx::Texture *RenderTexture::getGFXTexture() const {
 }
 
 bool RenderTexture::uploadRGBAFrame(const uint8_t *source, uint32_t width, uint32_t height, uint32_t rowStridePixels) {
-    if (source == nullptr || width == 0 || height == 0 || rowStridePixels < width || width != _width || height != _height) {
+    if (!isValid() || source == nullptr || width == 0 || height == 0 || rowStridePixels < width || width != _width || height != _height || _window == nullptr) {
         return false;
     }
 
-    auto *texture = getGFXTexture();
+    auto *framebuffer = _window->getFramebuffer();
+    if (framebuffer == nullptr || framebuffer->getColorTextures().empty()) {
+        return false;
+    }
+
+    auto *texture = framebuffer->getColorTextures()[0];
     auto *device = getGFXDevice();
-    if (texture == nullptr || device == nullptr || texture->getFormat() != gfx::Format::RGBA8) {
+    if (texture == nullptr || device == nullptr || texture->getFormat() != gfx::Format::RGBA8
+        || !gfx::hasFlag(texture->getInfo().usage, gfx::TextureUsageBit::TRANSFER_DST)) {
         return false;
     }
 
@@ -118,6 +124,7 @@ void RenderTexture::initWindow() {
     windowInfo.width = _width;
     windowInfo.height = _height;
     windowInfo.renderPassInfo = getDefaultRenderPassInfo(device);
+    windowInfo.colorTextureUsage |= gfx::TextureUsageBit::TRANSFER_DST;
 
     if (_window != nullptr) {
         _window->destroy();
@@ -150,6 +157,10 @@ void RenderTexture::initWindow(const IRenderTextureCreateInfo &info) {
 
     if (info.externalFlag.has_value()) {
         windowInfo.externalFlag = info.externalFlag.value();
+    }
+
+    if (!info.externalFlag.has_value() || info.externalFlag.value() == gfx::TextureFlagBit::NONE) {
+        windowInfo.colorTextureUsage |= gfx::TextureUsageBit::TRANSFER_DST;
     }
 
     if (_window != nullptr) {

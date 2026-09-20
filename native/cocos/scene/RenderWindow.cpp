@@ -89,7 +89,7 @@ bool RenderWindow::initialize(gfx::Device *device, IRenderWindowInfo &info) {
     } else {
         for (auto &colorAttachment : info.renderPassInfo.colorAttachments) {
             gfx::TextureInfo textureInfo = {gfx::TextureType::TEX2D,
-                                            gfx::TextureUsageBit::COLOR_ATTACHMENT | gfx::TextureUsageBit::SAMPLED | gfx::TextureUsageBit::TRANSFER_SRC,
+                                            info.colorTextureUsage,
                                             colorAttachment.format,
                                             _width,
                                             _height};

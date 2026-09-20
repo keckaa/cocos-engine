@@ -39,6 +39,7 @@ struct IRenderWindowInfo {
     uint32_t width{0};
     uint32_t height{0};
     gfx::RenderPassInfo renderPassInfo;
+    gfx::TextureUsage colorTextureUsage{gfx::TextureUsageBit::COLOR_ATTACHMENT | gfx::TextureUsageBit::SAMPLED | gfx::TextureUsageBit::TRANSFER_SRC};
     gfx::Swapchain *swapchain{nullptr};
     ccstd::optional<uint32_t> externalResLow{0};                              // for vulkan vkImage/opengl es texture created from external
     ccstd::optional<uint32_t> externalResHigh{0};                             // for vulkan vkImage created from external
