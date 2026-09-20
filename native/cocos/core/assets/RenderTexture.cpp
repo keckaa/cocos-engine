@@ -27,6 +27,7 @@
 #include "core/platform/Debug.h"
 #include "core/utils/IDGenerator.h"
 #include "renderer/gfx-base/GFXDef-common.h"
+#include "renderer/gfx-base/GFXDevice.h"
 #include "scene/RenderWindow.h"
 
 namespace cc {
@@ -82,6 +83,27 @@ void RenderTexture::resize(uint32_t width, uint32_t height) {
 
 gfx::Texture *RenderTexture::getGFXTexture() const {
     return _window ? _window->getFramebuffer()->getColorTextures()[0] : nullptr;
+}
+
+bool RenderTexture::uploadRGBAFrame(const uint8_t *source, uint32_t width, uint32_t height, uint32_t rowStridePixels) {
+    if (source == nullptr || width == 0 || height == 0 || rowStridePixels < width || width != _width || height != _height) {
+        return false;
+    }
+
+    auto *texture = getGFXTexture();
+    auto *device = getGFXDevice();
+    if (texture == nullptr || device == nullptr || texture->getFormat() != gfx::Format::RGBA8) {
+        return false;
+    }
+
+    gfx::BufferTextureCopy region;
+    region.buffStride = rowStridePixels;
+    region.buffTexHeight = height;
+    region.texExtent.width = width;
+    region.texExtent.height = height;
+    const uint8_t *buffers[1]{source};
+    device->copyBuffersToTexture(buffers, texture, &region, 1);
+    return true;
 }
 
 void RenderTexture::onLoaded() {

@@ -91,6 +91,12 @@ public:
      */
     gfx::Texture *getGFXTexture() const override;
 
+    /**
+     * Upload one tightly described RGBA frame through the engine gfx boundary.
+     * The source buffer is consumed during this call and is not retained.
+     */
+    bool uploadRGBAFrame(const uint8_t *source, uint32_t width, uint32_t height, uint32_t rowStridePixels);
+
     void onLoaded() override;
 
     void initWindow();
