@@ -316,6 +316,20 @@ void DeviceValidator::copyTextureToBuffers(Texture *src, uint8_t *const *buffers
     _actor->copyTextureToBuffers(textureValidator->getActor(), buffers, regions, count);
 }
 
+bool DeviceValidator::blitTexture(Texture *src, Texture *dst, const TextureBlit *regions, uint32_t count, Filter filter) {
+    if (src == nullptr || dst == nullptr || regions == nullptr || count == 0 || src == dst) {
+        return false;
+    }
+
+    auto *srcValidator = static_cast<TextureValidator *>(src);
+    auto *dstValidator = static_cast<TextureValidator *>(dst);
+    if (!srcValidator->isInited() || !dstValidator->isInited()) {
+        return false;
+    }
+
+    return _actor->blitTexture(srcValidator->getActor(), dstValidator->getActor(), regions, count, filter);
+}
+
 void DeviceValidator::flushCommands(CommandBuffer *const *cmdBuffs, uint32_t count) {
     if (!count) return;
 

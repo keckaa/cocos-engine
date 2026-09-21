@@ -387,6 +387,34 @@ void DeviceAgent::copyTextureToBuffers(Texture *srcTexture, uint8_t *const *buff
     _mainMessageQueue->kickAndWait();
 }
 
+bool DeviceAgent::blitTexture(Texture *srcTexture, Texture *dstTexture, const TextureBlit *regions, uint32_t count, Filter filter) {
+    if (srcTexture == nullptr || dstTexture == nullptr || regions == nullptr || count == 0 || srcTexture == dstTexture) {
+        return false;
+    }
+
+    auto *actorSrcTexture = static_cast<TextureAgent *>(srcTexture)->getActor();
+    auto *actorDstTexture = static_cast<TextureAgent *>(dstTexture)->getActor();
+    if (actorSrcTexture == nullptr || actorDstTexture == nullptr || actorSrcTexture == actorDstTexture) {
+        return false;
+    }
+
+    auto *actorRegions = _mainMessageQueue->allocate<TextureBlit>(count);
+    memcpy(actorRegions, regions, count * sizeof(TextureBlit));
+
+    ENQUEUE_MESSAGE_6(
+        _mainMessageQueue, DeviceBlitTexture,
+        actor, getActor(),
+        srcTexture, actorSrcTexture,
+        dstTexture, actorDstTexture,
+        regions, actorRegions,
+        count, count,
+        filter, filter,
+        {
+            actor->blitTexture(srcTexture, dstTexture, regions, count, filter);
+        });
+    return true;
+}
+
 void DeviceAgent::flushCommands(CommandBuffer *const *cmdBuffs, uint32_t count) {
     if (!_multithreaded) return; // all command buffers are immediately executed
 
