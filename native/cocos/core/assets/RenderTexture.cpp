@@ -124,8 +124,7 @@ bool RenderTexture::blitGFXFrame(gfx::Texture *source) {
 
     auto *target = framebuffer->getColorTextures()[0];
     auto *device = getGFXDevice();
-    auto *commandBuffer = device != nullptr ? device->getCommandBuffer() : nullptr;
-    if (target == nullptr || commandBuffer == nullptr || source == target
+    if (target == nullptr || device == nullptr || source == target
         || target->getFormat() != gfx::Format::RGBA8
         || source->getFormat() != gfx::Format::RGBA8
         || source->getWidth() != _width || source->getHeight() != _height
@@ -139,8 +138,7 @@ bool RenderTexture::blitGFXFrame(gfx::Texture *source) {
     region.srcExtent.height = _height;
     region.dstExtent.width = _width;
     region.dstExtent.height = _height;
-    commandBuffer->blitTexture(source, target, &region, 1, gfx::Filter::POINT);
-    return true;
+    return device->blitTexture(source, target, &region, 1, gfx::Filter::POINT);
 }
 
 void RenderTexture::onLoaded() {

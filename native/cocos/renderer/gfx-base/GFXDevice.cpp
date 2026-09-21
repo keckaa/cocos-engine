@@ -97,6 +97,14 @@ void Device::destroy() {
     CC_SAFE_DELETE(_onAcquire);
 }
 
+bool Device::blitTexture(Texture *src, Texture *dst, const TextureBlit *regions, uint32_t count, Filter filter) {
+    if (_cmdBuff == nullptr || src == nullptr || dst == nullptr || regions == nullptr || count == 0) {
+        return false;
+    }
+    _cmdBuff->blitTexture(src, dst, regions, count, filter);
+    return true;
+}
+
 Sampler *Device::getSampler(const SamplerInfo &info) {
     if (!_samplers.count(info)) {
         _samplers[info] = createSampler(info);

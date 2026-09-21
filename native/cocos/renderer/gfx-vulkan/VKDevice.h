@@ -137,6 +137,7 @@ protected:
 
     void copyBuffersToTexture(const uint8_t *const *buffers, Texture *dst, const BufferTextureCopy *regions, uint32_t count) override;
     void copyTextureToBuffers(Texture *src, uint8_t *const *buffers, const BufferTextureCopy *region, uint32_t count) override;
+    bool blitTexture(Texture *src, Texture *dst, const TextureBlit *regions, uint32_t count, Filter filter) override;
     void getQueryPoolResults(QueryPool *queryPool) override;
 
     void initFormatFeature();

@@ -955,6 +955,23 @@ void CCVKDevice::copyTextureToBuffers(Texture *srcTexture, uint8_t *const *buffe
     }
 }
 
+bool CCVKDevice::blitTexture(Texture *src, Texture *dst, const TextureBlit *regions, uint32_t count, Filter filter) {
+    if (src == nullptr || dst == nullptr || regions == nullptr || count == 0 || src == dst) {
+        return false;
+    }
+
+    auto *srcTexture = static_cast<CCVKTexture *>(src)->gpuTexture();
+    auto *dstTexture = static_cast<CCVKTexture *>(dst)->gpuTexture();
+    if (srcTexture == nullptr || dstTexture == nullptr || srcTexture == dstTexture) {
+        return false;
+    }
+
+    gpuTransportHub()->checkIn([this, srcTexture, dstTexture, regions, count, filter](CCVKGPUCommandBuffer *gpuCommandBuffer) {
+        cmdFuncCCVKBlitTexture(this, srcTexture, dstTexture, regions, count, filter, gpuCommandBuffer);
+    });
+    return true;
+}
+
 void CCVKDevice::getQueryPoolResults(QueryPool *queryPool) {
     CC_PROFILE(CCVKDeviceGetQueryPoolResults);
     auto *vkQueryPool = static_cast<CCVKQueryPool *>(queryPool);

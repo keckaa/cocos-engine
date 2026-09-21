@@ -96,6 +96,7 @@ public:
 
     virtual void copyBuffersToTexture(const uint8_t *const *buffers, Texture *dst, const BufferTextureCopy *regions, uint32_t count) = 0;
     virtual void copyTextureToBuffers(Texture *src, uint8_t *const *buffers, const BufferTextureCopy *region, uint32_t count) = 0;
+    virtual bool blitTexture(Texture *src, Texture *dst, const TextureBlit *regions, uint32_t count, Filter filter);
     virtual void getQueryPoolResults(QueryPool *queryPool) = 0;
 
     inline void copyTextureToBuffers(Texture *src, BufferSrcList &buffers, const BufferTextureCopyList &regions);

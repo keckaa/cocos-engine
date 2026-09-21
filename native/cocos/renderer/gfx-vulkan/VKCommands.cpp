@@ -1527,6 +1527,77 @@ void cmdFuncCCVKCopyTextureToBuffers(CCVKDevice *device, CCVKGPUTexture *srcText
     device->gpuBarrierManager()->checkIn(srcTexture);
 }
 
+void cmdFuncCCVKBlitTexture(CCVKDevice *device, CCVKGPUTexture *srcTexture, CCVKGPUTexture *dstTexture,
+                            const TextureBlit *regions, uint32_t count, Filter filter,
+                            const CCVKGPUCommandBuffer *gpuCommandBuffer) {
+    if (device == nullptr || srcTexture == nullptr || dstTexture == nullptr || regions == nullptr || count == 0
+        || srcTexture == dstTexture || srcTexture->vkImage == VK_NULL_HANDLE || dstTexture->vkImage == VK_NULL_HANDLE) {
+        return;
+    }
+
+    ThsvsImageBarrier srcBarrier{};
+    srcBarrier.image = srcTexture->vkImage;
+    srcBarrier.discardContents = false;
+    srcBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    srcBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    srcBarrier.subresourceRange.aspectMask = srcTexture->aspectMask;
+    srcBarrier.subresourceRange.levelCount = VK_REMAINING_MIP_LEVELS;
+    srcBarrier.subresourceRange.layerCount = VK_REMAINING_ARRAY_LAYERS;
+    srcBarrier.prevAccessCount = utils::toUint(srcTexture->currentAccessTypes.size());
+    srcBarrier.pPrevAccesses = srcTexture->currentAccessTypes.data();
+    srcBarrier.nextAccessCount = 1;
+    srcBarrier.pNextAccesses = getAccessType(AccessFlagBit::TRANSFER_READ);
+    cmdFuncCCVKImageMemoryBarrier(gpuCommandBuffer, srcBarrier);
+
+    ThsvsImageBarrier dstBarrier{};
+    dstBarrier.image = dstTexture->vkImage;
+    dstBarrier.discardContents = false;
+    dstBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    dstBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    dstBarrier.subresourceRange.aspectMask = dstTexture->aspectMask;
+    dstBarrier.subresourceRange.levelCount = VK_REMAINING_MIP_LEVELS;
+    dstBarrier.subresourceRange.layerCount = VK_REMAINING_ARRAY_LAYERS;
+    dstBarrier.prevAccessCount = utils::toUint(dstTexture->currentAccessTypes.size());
+    dstBarrier.pPrevAccesses = dstTexture->currentAccessTypes.data();
+    dstBarrier.nextAccessCount = 1;
+    dstBarrier.pNextAccesses = getAccessType(AccessFlagBit::TRANSFER_WRITE);
+    cmdFuncCCVKImageMemoryBarrier(gpuCommandBuffer, dstBarrier);
+
+    ccstd::vector<VkImageBlit> blitRegions(count);
+    for (uint32_t i = 0; i < count; ++i) {
+        const TextureBlit &region = regions[i];
+        auto &blit = blitRegions[i];
+        blit.srcSubresource.aspectMask = srcTexture->aspectMask;
+        blit.srcSubresource.mipLevel = region.srcSubres.mipLevel;
+        blit.srcSubresource.baseArrayLayer = region.srcSubres.baseArrayLayer;
+        blit.srcSubresource.layerCount = region.srcSubres.layerCount;
+        blit.srcOffsets[0] = {region.srcOffset.x, region.srcOffset.y, region.srcOffset.z};
+        blit.srcOffsets[1] = {static_cast<int32_t>(region.srcOffset.x + region.srcExtent.width),
+                              static_cast<int32_t>(region.srcOffset.y + region.srcExtent.height),
+                              static_cast<int32_t>(region.srcOffset.z + region.srcExtent.depth)};
+        blit.dstSubresource.aspectMask = dstTexture->aspectMask;
+        blit.dstSubresource.mipLevel = region.dstSubres.mipLevel;
+        blit.dstSubresource.baseArrayLayer = region.dstSubres.baseArrayLayer;
+        blit.dstSubresource.layerCount = region.dstSubres.layerCount;
+        blit.dstOffsets[0] = {region.dstOffset.x, region.dstOffset.y, region.dstOffset.z};
+        blit.dstOffsets[1] = {static_cast<int32_t>(region.dstOffset.x + region.dstExtent.width),
+                              static_cast<int32_t>(region.dstOffset.y + region.dstExtent.height),
+                              static_cast<int32_t>(region.dstOffset.z + region.dstExtent.depth)};
+    }
+
+    vkCmdBlitImage(gpuCommandBuffer->vkCommandBuffer,
+                   srcTexture->vkImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                   dstTexture->vkImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                   count, blitRegions.data(), VK_FILTERS[toNumber(filter)]);
+
+    srcTexture->currentAccessTypes.assign({THSVS_ACCESS_TRANSFER_READ});
+    srcTexture->transferAccess = THSVS_ACCESS_TRANSFER_READ;
+    device->gpuBarrierManager()->checkIn(srcTexture);
+    dstTexture->currentAccessTypes.assign({THSVS_ACCESS_TRANSFER_WRITE});
+    dstTexture->transferAccess = THSVS_ACCESS_TRANSFER_WRITE;
+    device->gpuBarrierManager()->checkIn(dstTexture);
+}
+
 void cmdFuncCCVKDestroyQueryPool(CCVKGPUDevice *gpuDevice, CCVKGPUQueryPool *gpuQueryPool) {
     if (gpuQueryPool->vkPool != VK_NULL_HANDLE) {
         vkDestroyQueryPool(gpuDevice->vkDevice, gpuQueryPool->vkPool, nullptr);
