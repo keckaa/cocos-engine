@@ -112,6 +112,37 @@ bool RenderTexture::uploadRGBAFrame(const uint8_t *source, uint32_t width, uint3
     return true;
 }
 
+bool RenderTexture::blitGFXFrame(gfx::Texture *source) {
+    if (!isValid() || source == nullptr || _window == nullptr) {
+        return false;
+    }
+
+    auto *framebuffer = _window->getFramebuffer();
+    if (framebuffer == nullptr || framebuffer->getColorTextures().empty()) {
+        return false;
+    }
+
+    auto *target = framebuffer->getColorTextures()[0];
+    auto *device = getGFXDevice();
+    auto *commandBuffer = device != nullptr ? device->getCommandBuffer() : nullptr;
+    if (target == nullptr || commandBuffer == nullptr || source == target
+        || target->getFormat() != gfx::Format::RGBA8
+        || source->getFormat() != gfx::Format::RGBA8
+        || source->getWidth() != _width || source->getHeight() != _height
+        || !gfx::hasFlag(source->getInfo().usage, gfx::TextureUsageBit::TRANSFER_SRC)
+        || !gfx::hasFlag(target->getInfo().usage, gfx::TextureUsageBit::TRANSFER_DST)) {
+        return false;
+    }
+
+    gfx::TextureBlit region;
+    region.srcExtent.width = _width;
+    region.srcExtent.height = _height;
+    region.dstExtent.width = _width;
+    region.dstExtent.height = _height;
+    commandBuffer->blitTexture(source, target, &region, 1, gfx::Filter::POINT);
+    return true;
+}
+
 void RenderTexture::onLoaded() {
     initWindow();
 }
@@ -124,7 +155,7 @@ void RenderTexture::initWindow() {
     windowInfo.width = _width;
     windowInfo.height = _height;
     windowInfo.renderPassInfo = getDefaultRenderPassInfo(device);
-    windowInfo.colorTextureUsage |= gfx::TextureUsageBit::TRANSFER_DST;
+    windowInfo.colorTextureUsage |= gfx::TextureUsageBit::TRANSFER_SRC | gfx::TextureUsageBit::TRANSFER_DST;
 
     if (_window != nullptr) {
         _window->destroy();
@@ -160,7 +191,9 @@ void RenderTexture::initWindow(const IRenderTextureCreateInfo &info) {
     }
 
     if (!info.externalFlag.has_value() || info.externalFlag.value() == gfx::TextureFlagBit::NONE) {
-        windowInfo.colorTextureUsage |= gfx::TextureUsageBit::TRANSFER_DST;
+        windowInfo.colorTextureUsage |= gfx::TextureUsageBit::TRANSFER_SRC | gfx::TextureUsageBit::TRANSFER_DST;
+    } else {
+        windowInfo.colorTextureUsage |= gfx::TextureUsageBit::TRANSFER_SRC;
     }
 
     if (_window != nullptr) {
