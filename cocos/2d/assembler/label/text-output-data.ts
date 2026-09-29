@@ -43,6 +43,11 @@ export class TextOutputLayoutData {
 
     public startPosition = Vec2.ZERO.clone(); // ttf
 
+    // [m2-gradient] Line box in canvas pixels. UV y grows downward with the canvas.
+    public gradientLineTop = 0;
+    public gradientLineStride = 1;
+    public gradientLineCount = 1;
+
     public reset (): void {
         this.parsedString.length = 0;
         this.nodeContentSize.set(0, 0);
@@ -50,6 +55,9 @@ export class TextOutputLayoutData {
         this.canvasPadding.set();
         this.contentSizeExtend.set();
         this.startPosition.set();
+        this.gradientLineTop = 0;
+        this.gradientLineStride = 1;
+        this.gradientLineCount = 1;
     }
 }
 
@@ -58,6 +66,9 @@ export class TextOutputRenderData {
     public quadCount = 0; // both
     public vertexBuffer: IRenderData[] = []; // both
     public texture: Texture2D | SpriteFrame | null = null;  // both
+    // [m2-gradient] White outline mask and colored shadow/underline. Unused by the solid path.
+    public outlineTexture: SpriteFrame | null = null;
+    public shadowTexture: SpriteFrame | null = null;
 
     // anchor
     public uiTransAnchorX = 0.5; // both
@@ -67,6 +78,8 @@ export class TextOutputRenderData {
         this.quadCount = 0;
         this.vertexBuffer.length = 0;
         this.texture = null;
+        this.outlineTexture = null;
+        this.shadowTexture = null;
         this.uiTransAnchorX = 0.5;
         this.uiTransAnchorY = 0.5;
     }

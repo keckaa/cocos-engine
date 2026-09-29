@@ -23,7 +23,7 @@
  THE SOFTWARE.
 */
 
-import { ccclass, requireComponent, executeInEditMode, executionOrder, help, menu, multiline, type, displayOrder, serializable, editable } from 'cc.decorator';
+import { ccclass, requireComponent, executeInEditMode, executionOrder, help, menu, multiline, type, displayOrder, serializable, editable, visible } from 'cc.decorator';
 import { DEBUG, DEV, EDITOR } from 'internal:constants';
 import { Font, SpriteAtlas, TTFFont, SpriteFrame } from '../assets';
 import { EventTouch } from '../../input/types';
@@ -263,6 +263,134 @@ export class RichText extends Component {
 
     /**
      * @en
+     * Per-line vertical gradient for text that has neither `<color>` nor `<gradient>`.
+     * @zh
+     * 没有 `<color>` 和 `<gradient>` 的正文，按行从上到下渐变。
+     */
+    @editable
+    get textGradient (): boolean {
+        return this._textGradient;
+    }
+    set textGradient (value) {
+        if (this._textGradient === value) {
+            return;
+        }
+        this._textGradient = value;
+        this._layoutDirty = true;
+        this._updateRichTextStatus();
+    }
+
+    /**
+     * @en Top color of the default text gradient.
+     * @zh 默认正文渐变的上端颜色。
+     */
+    @type(Color)
+    @visible(function (this: RichText) { return this._textGradient; })
+    get textGradientBegin (): Color {
+        return this._textGradientBegin;
+    }
+    set textGradientBegin (value: Color) {
+        if (this._textGradientBegin === value) {
+            return;
+        }
+        this._textGradientBegin = value;
+        this._layoutDirty = true;
+        this._updateRichTextStatus();
+    }
+
+    /**
+     * @en Bottom color of the default text gradient.
+     * @zh 默认正文渐变的下端颜色。
+     */
+    @type(Color)
+    @visible(function (this: RichText) { return this._textGradient; })
+    get textGradientEnd (): Color {
+        return this._textGradientEnd;
+    }
+    set textGradientEnd (value: Color) {
+        if (this._textGradientEnd === value) {
+            return;
+        }
+        this._textGradientEnd = value;
+        this._layoutDirty = true;
+        this._updateRichTextStatus();
+    }
+
+    /**
+     * @en
+     * Per-line outline gradient for spans with neither `<outline>` nor `<outlineGradient>`.
+     * @zh
+     * 没有 `<outline>` 和 `<outlineGradient>` 的片段，描边按行渐变。
+     */
+    @editable
+    get outlineGradient (): boolean {
+        return this._outlineGradient;
+    }
+    set outlineGradient (value) {
+        if (this._outlineGradient === value) {
+            return;
+        }
+        this._outlineGradient = value;
+        this._layoutDirty = true;
+        this._updateRichTextStatus();
+    }
+
+    /**
+     * @en Top color of the default outline gradient.
+     * @zh 默认描边渐变的上端颜色。
+     */
+    @type(Color)
+    @visible(function (this: RichText) { return this._outlineGradient; })
+    get outlineGradientBegin (): Color {
+        return this._outlineGradientBegin;
+    }
+    set outlineGradientBegin (value: Color) {
+        if (this._outlineGradientBegin === value) {
+            return;
+        }
+        this._outlineGradientBegin = value;
+        this._layoutDirty = true;
+        this._updateRichTextStatus();
+    }
+
+    /**
+     * @en Bottom color of the default outline gradient.
+     * @zh 默认描边渐变的下端颜色。
+     */
+    @type(Color)
+    @visible(function (this: RichText) { return this._outlineGradient; })
+    get outlineGradientEnd (): Color {
+        return this._outlineGradientEnd;
+    }
+    set outlineGradientEnd (value: Color) {
+        if (this._outlineGradientEnd === value) {
+            return;
+        }
+        this._outlineGradientEnd = value;
+        this._layoutDirty = true;
+        this._updateRichTextStatus();
+    }
+
+    /**
+     * @en Width of the default outline gradient.
+     * @zh 默认描边渐变的宽度。
+     */
+    @editable
+    @visible(function (this: RichText) { return this._outlineGradient; })
+    get outlineGradientWidth (): number {
+        return this._outlineGradientWidth;
+    }
+    set outlineGradientWidth (value) {
+        if (this._outlineGradientWidth === value) {
+            return;
+        }
+        this._outlineGradientWidth = value;
+        this._layoutDirty = true;
+        this._updateRichTextStatus();
+    }
+
+    /**
+     * @en
      * Custom System font of RichText.
      *
      * @zh
@@ -492,6 +620,21 @@ export class RichText extends Component {
     protected _imageAtlas: SpriteAtlas | null = null;
     @serializable
     protected _handleTouchEvent = true;
+    // [m2-gradient]
+    @serializable
+    protected _textGradient = false;
+    @serializable
+    protected _textGradientBegin: Color = new Color(255, 255, 255, 255);
+    @serializable
+    protected _textGradientEnd: Color = new Color(0, 0, 0, 255);
+    @serializable
+    protected _outlineGradient = false;
+    @serializable
+    protected _outlineGradientBegin: Color = new Color(255, 255, 255, 255);
+    @serializable
+    protected _outlineGradientEnd: Color = new Color(0, 0, 0, 255);
+    @serializable
+    protected _outlineGradientWidth = 2;
 
     protected _textArray: IHtmlTextParserResultObj[] = [];
     protected _segments: ISegment[] = [];
@@ -1259,6 +1402,61 @@ this._measureText(styleIndex) as unknown as (s: string) => number,
                 segmentNode.position = position;
             }
         }
+        this._applyGradientLineSpan();
+    }
+
+    // [m2-gradient] Fragments on one line share that line's top and bottom, not each fragment's height.
+    protected _applyGradientLineSpan (): void {
+        const byLine: Array<Label[] | undefined> = [];
+        for (let i = 0; i < this._segments.length; ++i) {
+            const segment = this._segments[i];
+            const label = segment.node.getComponent(Label);
+            if (!label) {
+                continue;
+            }
+            const line = segment.lineCount;
+            let list = byLine[line];
+            if (!list) {
+                list = [];
+                byLine[line] = list;
+            }
+            list.push(label);
+        }
+        for (let line = 0; line < byLine.length; ++line) {
+            const labels = byLine[line];
+            if (!labels || labels.length === 0) {
+                continue;
+            }
+            let lineTop = -Infinity;
+            let lineBottom = Infinity;
+            const boxes: Array<{ label: Label, top: number, bottom: number }> = [];
+            for (let i = 0; i < labels.length; ++i) {
+                const label = labels[i];
+                const ui = label.node._getUITransformComp();
+                if (!ui) {
+                    continue;
+                }
+                const y = label.node.position.y;
+                const top = y + (1 - ui.anchorY) * ui.height;
+                const bottom = y - ui.anchorY * ui.height;
+                if (top > lineTop) {
+                    lineTop = top;
+                }
+                if (bottom < lineBottom) {
+                    lineBottom = bottom;
+                }
+                boxes.push({ label, top, bottom });
+            }
+            const span = lineTop - lineBottom;
+            for (let i = 0; i < boxes.length; ++i) {
+                const box = boxes[i];
+                if (!box.label.canDrawGradient() || span <= 0) {
+                    box.label.setGradientSpan(0, 1);
+                    continue;
+                }
+                box.label.setGradientSpan((lineTop - box.top) / span, (lineTop - box.bottom) / span);
+            }
+        }
     }
 
     protected _convertLiteralColorValue (color: string): Color {
@@ -1287,10 +1485,20 @@ this._measureText(styleIndex) as unknown as (s: string) => number,
         }
 
         if (textStyle) {
-            if (textStyle.color) {
+            if (textStyle.gradient) {
+                label.textGradient = true;
+                label.textGradientBegin = this._convertLiteralColorValue(textStyle.gradient.begin);
+                label.textGradientEnd = this._convertLiteralColorValue(textStyle.gradient.end);
+                label.color = this._fontColor;
+            } else if (textStyle.color) {
                 label.color = this._convertLiteralColorValue(textStyle.color);
             } else {
                 label.color = this._fontColor;
+                if (this._textGradient) {
+                    label.textGradient = true;
+                    label.textGradientBegin = this._textGradientBegin;
+                    label.textGradientEnd = this._textGradientEnd;
+                }
             }
             label.isBold = !!textStyle.bold;
             label.isItalic = !!textStyle.italic;
@@ -1300,10 +1508,22 @@ this._measureText(styleIndex) as unknown as (s: string) => number,
             // }
 
             label.isUnderline = !!textStyle.underline;
-            if (textStyle.outline) {
+            if (textStyle.outlineGradient) {
+                label.outlineGradient = true;
+                label.outlineGradientBegin = this._convertLiteralColorValue(textStyle.outlineGradient.begin);
+                label.outlineGradientEnd = this._convertLiteralColorValue(textStyle.outlineGradient.end);
+                label.enableOutline = true;
+                label.outlineWidth = textStyle.outlineGradient.width;
+            } else if (textStyle.outline) {
                 label.enableOutline = true;
                 label.outlineColor = this._convertLiteralColorValue(textStyle.outline.color);
                 label.outlineWidth = textStyle.outline.width;
+            } else if (this._outlineGradient) {
+                label.outlineGradient = true;
+                label.outlineGradientBegin = this._outlineGradientBegin;
+                label.outlineGradientEnd = this._outlineGradientEnd;
+                label.enableOutline = true;
+                label.outlineWidth = this._outlineGradientWidth;
             }
 
             label.fontSize = textStyle.size || this._fontSize;
@@ -1314,6 +1534,20 @@ this._measureText(styleIndex) as unknown as (s: string) => number,
             if (event) {
                 labelSeg.clickHandler = event.click || '';
                 labelSeg.clickParam = event.param || '';
+            }
+        } else {
+            label.color = this._fontColor;
+            if (this._textGradient) {
+                label.textGradient = true;
+                label.textGradientBegin = this._textGradientBegin;
+                label.textGradientEnd = this._textGradientEnd;
+            }
+            if (this._outlineGradient) {
+                label.outlineGradient = true;
+                label.outlineGradientBegin = this._outlineGradientBegin;
+                label.outlineGradientEnd = this._outlineGradientEnd;
+                label.enableOutline = true;
+                label.outlineWidth = this._outlineGradientWidth;
             }
         }
 
@@ -1343,6 +1577,11 @@ this._measureText(styleIndex) as unknown as (s: string) => number,
         label.isBold = false;
         label.isItalic = false;
         label.isUnderline = false;
+        // [m2-gradient] Pooled segments must not keep a previous span's outline or gradient.
+        label.enableOutline = false;
+        label.textGradient = false;
+        label.outlineGradient = false;
+        label.setGradientSpan(0, 1);
     }
 }
 

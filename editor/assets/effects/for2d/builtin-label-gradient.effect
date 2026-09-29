@@ -1,0 +1,138 @@
+// [m2-gradient] Label/RichText per-line gradient. Fill and outline are white masks;
+// shadow (and underline) stay in a passthrough texture. Default sprite shader is unchanged.
+CCEffect %{
+  techniques:
+  - passes:
+    - vert: sprite-vs:vert
+      frag: sprite-fs:frag
+      depthStencilState:
+        depthTest: false
+        depthWrite: false
+      blendState:
+        targets:
+        - blend: true
+          blendSrc: src_alpha
+          blendDst: one_minus_src_alpha
+          blendDstAlpha: one_minus_src_alpha
+      rasterizerState:
+        cullMode: none
+      properties:
+        textBegin: { value: [1, 1, 1, 1], editor: { type: color } }
+        textEnd: { value: [1, 1, 1, 1], editor: { type: color } }
+        outlineBegin: { value: [1, 1, 1, 1], editor: { type: color } }
+        outlineEnd: { value: [1, 1, 1, 1], editor: { type: color } }
+        textSolid: { value: [1, 1, 1, 1], editor: { type: color } }
+        outlineSolid: { value: [0, 0, 0, 1], editor: { type: color } }
+        lineInfo: { value: [0, 1, 1, 0] }
+        spanInfo: { value: [0, 1, 0, 0] }
+        flags: { value: [0, 0, 0, 0] }
+        outlineTexture: { value: white }
+        shadowTexture: { value: white }
+}%
+
+CCProgram sprite-vs %{
+  precision highp float;
+  #include <builtin/uniforms/cc-global>
+  #if USE_LOCAL
+    #include <builtin/uniforms/cc-local>
+  #endif
+  #if SAMPLE_FROM_RT
+    #include <common/common-define>
+  #endif
+  in vec3 a_position;
+  in vec2 a_texCoord;
+  in vec4 a_color;
+
+  out vec4 color;
+  out vec2 uv0;
+
+  vec4 vert () {
+    vec4 pos = vec4(a_position, 1);
+
+    #if USE_LOCAL
+      pos = cc_matWorld * pos;
+    #endif
+
+    #if USE_PIXEL_ALIGNMENT
+      pos = cc_matView * pos;
+      pos.xyz = floor(pos.xyz);
+      pos = cc_matProj * pos;
+    #else
+      pos = cc_matViewProj * pos;
+    #endif
+
+    uv0 = a_texCoord;
+    #if SAMPLE_FROM_RT
+      CC_HANDLE_RT_SAMPLE_FLIP(uv0);
+    #endif
+    color = a_color;
+
+    return pos;
+  }
+}%
+
+CCProgram sprite-fs %{
+  precision highp float;
+
+  in vec4 color;
+  in vec2 uv0;
+
+  #pragma builtin(local)
+  layout(set = 2, binding = 12) uniform sampler2D cc_spriteTexture;
+  uniform sampler2D outlineTexture;
+  uniform sampler2D shadowTexture;
+
+  uniform Constants {
+    vec4 textBegin;
+    vec4 textEnd;
+    vec4 outlineBegin;
+    vec4 outlineEnd;
+    vec4 textSolid;
+    vec4 outlineSolid;
+    vec4 lineInfo;
+    vec4 spanInfo;
+    vec4 flags;
+  };
+
+  vec4 over(vec4 dst, vec4 src) {
+    float outA = src.a + dst.a * (1.0 - src.a);
+    vec3 outRgb = src.rgb * src.a + dst.rgb * dst.a * (1.0 - src.a);
+    if (outA > 0.0001) {
+      outRgb /= outA;
+    } else {
+      outRgb = vec3(0.0);
+    }
+    return vec4(outRgb, outA);
+  }
+
+  float lineT(vec2 uv) {
+    float stride = max(lineInfo.y, 0.0001);
+    float local = (uv.y - lineInfo.x) / stride;
+    float idx = floor(local);
+    float t = clamp(local - idx, 0.0, 1.0);
+    if (idx < 0.0) t = 0.0;
+    if (idx > lineInfo.z - 1.0) t = 1.0;
+    t = mix(spanInfo.x, spanInfo.y, t);
+    return clamp(t, 0.0, 1.0);
+  }
+
+  vec4 frag () {
+    float t = lineT(uv0);
+    vec4 shadow = texture(shadowTexture, uv0);
+    vec4 outlineMask = texture(outlineTexture, uv0);
+    vec4 fillMask = texture(cc_spriteTexture, uv0);
+
+    vec4 outlineColor = flags.y > 0.5 ? mix(outlineBegin, outlineEnd, t) : outlineSolid;
+    vec4 fillColor = flags.x > 0.5 ? mix(textBegin, textEnd, t) : textSolid;
+    // Fill alpha stays in the mask. Vertex color already carries the label alpha.
+    // Outline alpha was previously baked into the stroke.
+    float outlineA = outlineMask.a * outlineColor.a;
+    float fillA = fillMask.a * (flags.x > 0.5 ? fillColor.a : 1.0);
+
+    vec4 o = shadow;
+    o = over(o, vec4(outlineColor.rgb, outlineA));
+    o = over(o, vec4(fillColor.rgb, fillA));
+    o.a *= color.a;
+    return o;
+  }
+}%

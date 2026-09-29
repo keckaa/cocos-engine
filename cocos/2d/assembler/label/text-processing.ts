@@ -508,6 +508,14 @@ export class TextProcessing {
         // use round for line join to avoid sharp intersect point
         context.lineJoin = 'round';
 
+        // [m2-gradient] Solid labels keep the single canvas draw below.
+        if ((style.textGradient || style.outlineGradient)
+            && outputRenderData.outlineTexture
+            && outputRenderData.shadowTexture) {
+            this._drawGradientTextures(style, layout, outputLayoutData, outputRenderData, lineHeight);
+            return;
+        }
+
         if (style.isOutlined) {
             context.fillStyle = `rgba(${style.outlineColor.r}, ${style.outlineColor.g}, ${style.outlineColor.b}, ${_invisibleAlpha})`;
             // Notice: fillRect twice will not effect
@@ -548,17 +556,98 @@ export class TextProcessing {
             context.shadowColor = 'transparent';
         }
 
-        this._uploadTexture(outputRenderData);
+        this._uploadTexture(outputRenderData.texture);
     }
 
-    private _uploadTexture (outputRenderData: TextOutputRenderData): void {
+    // [m2-gradient] Three solid draws. Native canvas has no linear gradient and no composite modes.
+    private _drawGradientTextures (
+        style: TextStyle,
+        layout: TextLayout,
+        outputLayoutData: TextOutputLayoutData,
+        outputRenderData: TextOutputRenderData,
+        lineHeight: number,
+    ): void {
+        const context = this._context;
         const canvas = this._canvas;
-        if (outputRenderData.texture && canvas) {
+        const outlineFrame = outputRenderData.outlineTexture;
+        const shadowFrame = outputRenderData.shadowTexture;
+        if (!context || !canvas || !outlineFrame || !shadowFrame || !outputRenderData.texture) {
+            return;
+        }
+
+        const { startPosition, parsedString } = outputLayoutData;
+        const ascent = style.actualFontSize * (1 - BASELINE_RATIO / 2) + _BASELINE_OFFSET * style.actualFontSize;
+        outputLayoutData.gradientLineTop = startPosition.y - ascent;
+        outputLayoutData.gradientLineStride = lineHeight;
+        outputLayoutData.gradientLineCount = Math.max(parsedString.length, 1);
+
+        const drawTextPosX = startPosition.x;
+        const measureText = this._measureText(context, style.fontDesc);
+
+        const clearShadow = (): void => {
+            context.shadowColor = 'transparent';
+            context.shadowBlur = 0;
+            context.shadowOffsetX = 0;
+            context.shadowOffsetY = 0;
+        };
+
+        // Shadow and underline stay in their real colors. Fill drawn later covers the glyph body.
+        context.clearRect(0, 0, canvas.width, canvas.height);
+        if (style.hasShadow) {
+            this._setupShadow(style);
+            context.fillStyle = `rgba(${style.shadowColor.r}, ${style.shadowColor.g}, ${style.shadowColor.b}, ${style.shadowColor.a / 255})`;
+            for (let i = 0; i < parsedString.length; ++i) {
+                context.fillText(parsedString[i], drawTextPosX, startPosition.y + i * lineHeight);
+            }
+            clearShadow();
+        }
+        if (style.isUnderline) {
+            context.fillStyle = `rgba(${style.color.r}, ${style.color.g}, ${style.color.b}, ${style.color.a / 255})`;
+            for (let i = 0; i < parsedString.length; ++i) {
+                const drawTextPosY = startPosition.y + i * lineHeight;
+                const underlineWidth = measureText(parsedString[i]);
+                let underlineX = startPosition.x;
+                if (layout.horizontalAlign === HorizontalTextAlignment.RIGHT as number) {
+                    underlineX = startPosition.x - underlineWidth;
+                } else if (layout.horizontalAlign === HorizontalTextAlignment.CENTER as number) {
+                    underlineX = startPosition.x - (underlineWidth / 2);
+                }
+                context.fillRect(underlineX, drawTextPosY + style.actualFontSize / 8, underlineWidth, style.underlineHeight * this._fontScale);
+            }
+        }
+        this._uploadTexture(shadowFrame);
+
+        context.clearRect(0, 0, canvas.width, canvas.height);
+        clearShadow();
+        if (style.isOutlined && style.outlineWidth > 0) {
+            context.strokeStyle = 'rgb(255, 255, 255)';
+            context.lineWidth = style.outlineWidth * 2 * this._fontScale;
+            for (let i = 0; i < parsedString.length; ++i) {
+                context.strokeText(parsedString[i], drawTextPosX, startPosition.y + i * lineHeight);
+            }
+        }
+        this._uploadTexture(outlineFrame);
+
+        context.clearRect(0, 0, canvas.width, canvas.height);
+        clearShadow();
+        context.fillStyle = 'rgb(255, 255, 255)';
+        for (let i = 0; i < parsedString.length; ++i) {
+            context.fillText(parsedString[i], drawTextPosX, startPosition.y + i * lineHeight);
+        }
+        this._uploadTexture(outputRenderData.texture);
+    }
+
+    private _uploadTexture (target: SpriteFrame | Texture2D | null): void {
+        const canvas = this._canvas;
+        if (target && canvas) {
             let tex: Texture2D;
-            if (outputRenderData.texture instanceof SpriteFrame) {
-                tex = (outputRenderData.texture.texture as Texture2D);
+            if (target instanceof SpriteFrame) {
+                tex = (target.texture as Texture2D);
             } else {
-                tex = outputRenderData.texture;
+                tex = target;
+            }
+            if (!tex) {
+                return;
             }
 
             const uploadAgain = canvas.width !== 0 && canvas.height !== 0;
@@ -574,9 +663,9 @@ export class TextProcessing {
                 });
                 tex.uploadData(canvas);
                 tex.setWrapMode(WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE);
-                if (outputRenderData.texture instanceof SpriteFrame) {
-                    outputRenderData.texture.rect = new Rect(0, 0, canvas.width, canvas.height);
-                    outputRenderData.texture._calculateUV();
+                if (target instanceof SpriteFrame) {
+                    target.rect = new Rect(0, 0, canvas.width, canvas.height);
+                    target._calculateUV();
                 }
                 if (cclegacy.director.root && cclegacy.director.root.batcher2D) {
                     if (JSB) {

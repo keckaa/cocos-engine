@@ -62,6 +62,9 @@ export interface IHtmlTextParserStack{
     italic?: boolean;
     bold?: boolean;
     outline?: { color: string, width: number };
+    // [m2-gradient] Own begin/end. Do not multiply with <color> or solid <outline>.
+    gradient?: { begin: string, end: string };
+    outlineGradient?: { begin: string, end: string, width: number };
 }
 
 /**
@@ -252,8 +255,15 @@ export class HtmlTextParser {
             }
         }
 
+        // [m2-gradient] Must run before outline: "outlineGradient" also matches the outline prefix.
+        if (/^outlineGradient(\s|$)/.test(attribute)) {
+            obj.outlineGradient = this._parseGradientAttributes(attribute, 'outlineGradient', true) as { begin: string, end: string, width: number };
+        } else if (/^gradient(\s|$)/.test(attribute)) {
+            obj.gradient = this._parseGradientAttributes(attribute, 'gradient', false);
+        }
+
         header = /^(outline(\s)*[^>]*)/.exec(attribute);
-        if (header) {
+        if (header && !obj.outlineGradient && !obj.gradient) {
             attribute = header[0].substring('outline'.length).trim();
             const defaultOutlineObject = { color: '#ffffff', width: 1 };
             if (attribute) {
@@ -400,10 +410,23 @@ export class HtmlTextParser {
             }
             // for nested tags
             const previousTagObj = this._stack[this._stack.length - 1];
+            const ownGradient = !!obj.gradient;
+            const ownColor = !!obj.color;
             for (const key in previousTagObj) {
                 if (!(obj[key])) {
                     obj[key] = previousTagObj[key];
                 }
+            }
+            // [m2-gradient] <color> stays solid. A gradient tag does not inherit color.
+            // Outline gradient wins when both outline styles apply to the same span.
+            if (ownColor) {
+                delete obj.gradient;
+            }
+            if (ownGradient) {
+                delete obj.color;
+            }
+            if (obj.outlineGradient) {
+                delete obj.outline;
             }
             this._stack.push(obj);
         }
@@ -420,6 +443,37 @@ export class HtmlTextParser {
         } else {
             this._resultObjectArray.push({ text: value } as IHtmlTextParserResultObj);
         }
+    }
+
+    // [m2-gradient]
+    private _parseGradientAttributes (
+        attribute: string,
+        tagName: string,
+        withWidth: boolean,
+    ): { begin: string, end: string, width: number } {
+        const result = { begin: '#ffffff', end: '#000000', width: 1 };
+        let rest = attribute.substring(tagName.length).trim();
+        const attrReg = /(\s)*begin(\s)*=|(\s)*end(\s)*=|(\s)*width(\s)*=/;
+        let header = attrReg.exec(rest);
+        while (header) {
+            rest = rest.substring(rest.indexOf(header[0]));
+            let name = rest.substring(0, header[0].length);
+            const remaining = rest.substring(name.length).trim();
+            const nextSpace = remaining.indexOf(' ');
+            const tagValue = nextSpace > -1 ? remaining.substring(0, nextSpace) : remaining;
+            name = name.replace(/[^a-zA-Z]/g, '').trim().toLowerCase();
+            rest = (nextSpace > -1 ? remaining.substring(nextSpace) : '').trim();
+            if (name === 'begin') {
+                result.begin = tagValue;
+            } else if (name === 'end') {
+                result.end = tagValue;
+            } else if (withWidth && name === 'width') {
+                const width = parseInt(tagValue);
+                result.width = width > 0 ? width : 1;
+            }
+            header = attrReg.exec(rest);
+        }
+        return result;
     }
 
     private _escapeSpecialSymbol (str: string): string {

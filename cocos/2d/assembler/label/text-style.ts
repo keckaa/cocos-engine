@@ -48,6 +48,14 @@ export class TextStyle {
 
     public color = Color.WHITE.clone(); // both
 
+    // [m2-gradient] Empty flags keep the single solid canvas draw.
+    public textGradient = false;
+    public textGradientBegin = Color.WHITE.clone();
+    public textGradientEnd = Color.WHITE.clone();
+    public outlineGradient = false;
+    public outlineGradientBegin = Color.WHITE.clone();
+    public outlineGradientEnd = Color.WHITE.clone();
+
     public fontSize = 40; // input fonSize // both
     public actualFontSize = 0; // both
 
@@ -83,5 +91,11 @@ export class TextStyle {
         this.shadowBlur = 2;
         this.shadowOffsetX = 0;
         this.shadowOffsetY = 0;
+        this.textGradient = false;
+        this.textGradientBegin.set(Color.WHITE);
+        this.textGradientEnd.set(Color.WHITE);
+        this.outlineGradient = false;
+        this.outlineGradientBegin.set(Color.WHITE);
+        this.outlineGradientEnd.set(Color.WHITE);
     }
 }

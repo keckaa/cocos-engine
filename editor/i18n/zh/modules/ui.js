@@ -122,12 +122,39 @@ module.exports = {
                         displayName: '阴影模糊',
                         tooltip: '阴影模糊程度。',
                     },
+                    'textGradient': {
+                        displayName: '正文渐变',
+                        tooltip: '正文按行从上到下渐变。关闭时仍用颜色。<br>不影响描边和阴影。仅系统字和 TTF，CHAR 缓存与位图字无效。',
+                    },
+                    'textGradientBegin': {
+                        displayName: '正文渐变上色',
+                        tooltip: '这一行正文的上端颜色。',
+                    },
+                    'textGradientEnd': {
+                        displayName: '正文渐变下色',
+                        tooltip: '这一行正文的下端颜色。',
+                    },
+                    'outlineGradient': {
+                        displayName: '描边渐变',
+                        tooltip: '描边按行从上到下渐变。开启后覆盖描边颜色，不影响正文和阴影。<br>宽度仍用描边宽度。',
+                    },
+                    'outlineGradientBegin': {
+                        displayName: '描边渐变上色',
+                        tooltip: '这一行描边的上端颜色。',
+                    },
+                    'outlineGradientEnd': {
+                        displayName: '描边渐变下色',
+                        tooltip: '这一行描边的下端颜色。',
+                    },
                 },
             },
             'RichText': {
                 properties: {
                     'string': {
-                        tooltip: '显示的富文本内容字符串。',
+                        tooltip: '显示的富文本内容字符串。<br>' +
+                            '正文渐变：&lt;gradient begin=#ffffff end=#66ccff&gt;文字&lt;/gradient&gt;，与 color 互斥，不会叠色。<br>' +
+                            '描边渐变：&lt;outlineGradient begin=#ffffff end=#003366 width=2&gt;文字&lt;/outlineGradient&gt;。<br>' +
+                            '同一段同时有 outline 时，描边渐变优先。color 标签保持纯色。',
                     },
                     'horizontalAlign': {
                         displayName: '水平对齐',
@@ -188,6 +215,34 @@ module.exports = {
                         displayName: '阻止输入事件',
                         tooltip: '选中此选项后，rich text 将阻止节点边界框中的所有输入事件（鼠标和触摸），' +
                             '<br>从而防止输入事件穿透到底层节点。',
+                    },
+                    'textGradient': {
+                        displayName: '正文渐变',
+                        tooltip: '没有 color 和 gradient 标签的正文，按行从上到下渐变。不影响描边和阴影。',
+                    },
+                    'textGradientBegin': {
+                        displayName: '正文渐变上色',
+                        tooltip: '默认正文渐变的上端颜色。',
+                    },
+                    'textGradientEnd': {
+                        displayName: '正文渐变下色',
+                        tooltip: '默认正文渐变的下端颜色。',
+                    },
+                    'outlineGradient': {
+                        displayName: '描边渐变',
+                        tooltip: '没有 outline 和 outlineGradient 标签的片段，描边按行渐变。不影响正文和阴影。',
+                    },
+                    'outlineGradientBegin': {
+                        displayName: '描边渐变上色',
+                        tooltip: '默认描边渐变的上端颜色。',
+                    },
+                    'outlineGradientEnd': {
+                        displayName: '描边渐变下色',
+                        tooltip: '默认描边渐变的下端颜色。',
+                    },
+                    'outlineGradientWidth': {
+                        displayName: '描边渐变宽度',
+                        tooltip: '默认描边渐变的宽度。标签里的 width 优先于这里。',
                     },
                 },
             },

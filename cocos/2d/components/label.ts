@@ -27,8 +27,9 @@ import { ccclass, help, executionOrder, menu, displayOrder, visible, multiline, 
 import { BYTEDANCE, EDITOR, JSB } from 'internal:constants';
 import { minigame } from 'pal/minigame';
 import { BitmapFont, Font, SpriteFrame } from '../assets';
-import { ImageAsset, Texture2D } from '../../asset/assets';
-import { ccenum, cclegacy, Color, Vec2 } from '../../core';
+import { ImageAsset, Texture2D, Material } from '../../asset/assets';
+import { builtinResMgr } from '../../asset/asset-manager/builtin-res-mgr';
+import { ccenum, cclegacy, Color, Vec2, Vec4 } from '../../core';
 import { IBatcher } from '../renderer/i-batcher';
 import { FontAtlas } from '../assets/bitmap-font';
 import { CanvasPool, ISharedLabelData, LetterRenderTexture } from '../assembler/label/font-utils';
@@ -513,6 +514,7 @@ export class Label extends UIRenderer {
         }
 
         this._cacheMode = value;
+        this.updateMaterial();
         this.updateRenderData(true);
     }
 
@@ -723,6 +725,120 @@ export class Label extends UIRenderer {
     }
 
     /**
+     * @en
+     * Per-line vertical gradient for the text fill. Off keeps the solid `color`.
+     * Does not tint outline or shadow. System font and TTF only; CHAR cache and bitmap fonts ignore it.
+     *
+     * @zh
+     * 正文按行从上到下的渐变。关闭时仍用 `color`。不影响描边和阴影。仅系统字和 TTF；CHAR 缓存和位图字忽略。
+     */
+    @editable
+    @visible(function (this: Label) { return !(this._font instanceof BitmapFont) && this.cacheMode !== CacheMode.CHAR; })
+    @displayOrder(26)
+    get textGradient (): boolean {
+        return this._textGradient;
+    }
+    set textGradient (value) {
+        if (this._textGradient === value) return;
+        this._textGradient = value;
+        this.updateMaterial();
+        this._markForUpdateRenderData();
+    }
+
+    /**
+     * @en Top color of the text gradient.
+     * @zh 正文渐变的上端颜色。
+     */
+    @type(Color)
+    @visible(function (this: Label) {
+        return this._textGradient && !(this._font instanceof BitmapFont) && this.cacheMode !== CacheMode.CHAR;
+    })
+    @displayOrder(27)
+    get textGradientBegin (): Color {
+        return this._textGradientBegin;
+    }
+    set textGradientBegin (value: Readonly<Color>) {
+        if (this._textGradientBegin === value) return;
+        this._textGradientBegin.set(value);
+        this._markForUpdateRenderData();
+    }
+
+    /**
+     * @en Bottom color of the text gradient.
+     * @zh 正文渐变的下端颜色。
+     */
+    @type(Color)
+    @visible(function (this: Label) {
+        return this._textGradient && !(this._font instanceof BitmapFont) && this.cacheMode !== CacheMode.CHAR;
+    })
+    @displayOrder(28)
+    get textGradientEnd (): Color {
+        return this._textGradientEnd;
+    }
+    set textGradientEnd (value: Readonly<Color>) {
+        if (this._textGradientEnd === value) return;
+        this._textGradientEnd.set(value);
+        this._markForUpdateRenderData();
+    }
+
+    /**
+     * @en
+     * Per-line vertical gradient for the outline. Wins over the solid outline color on this label.
+     * Does not tint text or shadow. Width still comes from `outlineWidth`.
+     *
+     * @zh
+     * 描边按行从上到下的渐变。开启后覆盖本标签的纯色描边，不影响正文和阴影。宽度仍用 `outlineWidth`。
+     */
+    @editable
+    @visible(function (this: Label) { return !(this._font instanceof BitmapFont) && this.cacheMode !== CacheMode.CHAR; })
+    @displayOrder(29)
+    get outlineGradient (): boolean {
+        return this._outlineGradient;
+    }
+    set outlineGradient (value) {
+        if (this._outlineGradient === value) return;
+        this._outlineGradient = value;
+        this.updateMaterial();
+        this._markForUpdateRenderData();
+    }
+
+    /**
+     * @en Top color of the outline gradient.
+     * @zh 描边渐变的上端颜色。
+     */
+    @type(Color)
+    @visible(function (this: Label) {
+        return this._outlineGradient && !(this._font instanceof BitmapFont) && this.cacheMode !== CacheMode.CHAR;
+    })
+    @displayOrder(30)
+    get outlineGradientBegin (): Color {
+        return this._outlineGradientBegin;
+    }
+    set outlineGradientBegin (value: Readonly<Color>) {
+        if (this._outlineGradientBegin === value) return;
+        this._outlineGradientBegin.set(value);
+        this._markForUpdateRenderData();
+    }
+
+    /**
+     * @en Bottom color of the outline gradient.
+     * @zh 描边渐变的下端颜色。
+     */
+    @type(Color)
+    @visible(function (this: Label) {
+        return this._outlineGradient && !(this._font instanceof BitmapFont) && this.cacheMode !== CacheMode.CHAR;
+    })
+    @displayOrder(31)
+    get outlineGradientEnd (): Color {
+        return this._outlineGradientEnd;
+    }
+    set outlineGradientEnd (value: Readonly<Color>) {
+        if (this._outlineGradientEnd === value) return;
+        this._outlineGradientEnd.set(value);
+        this._markForUpdateRenderData();
+    }
+
+    /**
      * @deprecated since v3.7.0, this is an engine private interface that will be removed in the future.
      */
     get spriteFrame (): SpriteFrame | LetterRenderTexture | null {
@@ -838,6 +954,19 @@ export class Label extends UIRenderer {
     protected _shadowOffset = new Vec2(2, 2);
     @serializable
     protected _shadowBlur = 2;
+    // [m2-gradient]
+    @serializable
+    protected _textGradient = false;
+    @serializable
+    protected _textGradientBegin = new Color(255, 255, 255, 255);
+    @serializable
+    protected _textGradientEnd = new Color(0, 0, 0, 255);
+    @serializable
+    protected _outlineGradient = false;
+    @serializable
+    protected _outlineGradientBegin = new Color(255, 255, 255, 255);
+    @serializable
+    protected _outlineGradientEnd = new Color(0, 0, 0, 255);
 
     // don't need serialize
     // 这个保存了旧项目的 file 数据
@@ -855,6 +984,15 @@ export class Label extends UIRenderer {
     protected _textLayout: TextLayout | null = null;
     protected _textRenderData: TextOutputRenderData | null = null;
     protected _textLayoutData: TextOutputLayoutData | null = null;
+    // [m2-gradient]
+    protected _gradientOutlineFrame: SpriteFrame | null = null;
+    protected _gradientShadowFrame: SpriteFrame | null = null;
+    protected _gradientSpanTop = 0;
+    protected _gradientSpanBottom = 1;
+    protected _gradientLineInfo = new Vec4(0, 1, 1, 0);
+    protected _gradientSpanInfo = new Vec4(0, 1, 0, 0);
+    protected _gradientFlags = new Vec4();
+    private static _gradientMaterialWarned = false;
 
     /**
      * @engineInternal
@@ -883,6 +1021,138 @@ export class Label extends UIRenderer {
         this._textRenderData = new TextOutputRenderData();
     }
 
+    /**
+     * @engineInternal
+     */
+    public canDrawGradient (): boolean {
+        if (this._customMaterial) {
+            return false;
+        }
+        if (this.cacheMode === CacheMode.CHAR || this._font instanceof BitmapFont) {
+            return false;
+        }
+        if (!this._textGradient && !this._outlineGradient) {
+            return false;
+        }
+        if (!builtinResMgr.get<Material>('ui-label-gradient-material')) {
+            if (!Label._gradientMaterialWarned) {
+                Label._gradientMaterialWarned = true;
+                console.warn('[m2-gradient] ui-label-gradient-material is missing. Restart Creator so the engine internal effect is imported.');
+            }
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * @engineInternal
+     * Where this label sits inside the shared line box. 0 is the line top, 1 is the line bottom.
+     */
+    public setGradientSpan (top: number, bottom: number): void {
+        if (this._gradientSpanTop === top && this._gradientSpanBottom === bottom) {
+            return;
+        }
+        this._gradientSpanTop = top;
+        this._gradientSpanBottom = bottom;
+        this.syncGradientMaterial();
+    }
+
+    /**
+     * @engineInternal
+     */
+    public ensureGradientFrames (): void {
+        if (!this._gradientOutlineFrame) {
+            this._gradientOutlineFrame = this._createMaskFrame();
+        }
+        if (!this._gradientShadowFrame) {
+            this._gradientShadowFrame = this._createMaskFrame();
+        }
+    }
+
+    /**
+     * @engineInternal
+     */
+    get gradientOutlineFrame (): SpriteFrame | null {
+        return this._gradientOutlineFrame;
+    }
+
+    /**
+     * @engineInternal
+     */
+    get gradientShadowFrame (): SpriteFrame | null {
+        return this._gradientShadowFrame;
+    }
+
+    /**
+     * @engineInternal
+     */
+    public syncGradientMaterial (): void {
+        if (!this.canDrawGradient() || !this._textLayoutData) {
+            return;
+        }
+        const mat = this.getMaterialInstance(0);
+        if (!mat) {
+            return;
+        }
+        const layout = this._textLayoutData;
+        const canvasH = layout.canvasSize.height || 1;
+        this._gradientLineInfo.set(
+            layout.gradientLineTop / canvasH,
+            layout.gradientLineStride / canvasH,
+            layout.gradientLineCount,
+            0,
+        );
+        this._gradientSpanInfo.set(this._gradientSpanTop, this._gradientSpanBottom, 0, 0);
+        this._gradientFlags.set(this._textGradient ? 1 : 0, this._outlineGradient ? 1 : 0, 0, 0);
+        mat.setProperty('textBegin', this._textGradientBegin);
+        mat.setProperty('textEnd', this._textGradientEnd);
+        mat.setProperty('outlineBegin', this._outlineGradientBegin);
+        mat.setProperty('outlineEnd', this._outlineGradientEnd);
+        mat.setProperty('textSolid', this.color);
+        mat.setProperty('outlineSolid', this._outlineColor);
+        mat.setProperty('lineInfo', this._gradientLineInfo);
+        mat.setProperty('spanInfo', this._gradientSpanInfo);
+        mat.setProperty('flags', this._gradientFlags);
+        const outlineTex = this._gradientOutlineFrame?.texture;
+        const shadowTex = this._gradientShadowFrame?.texture;
+        if (outlineTex) {
+            mat.setProperty('outlineTexture', outlineTex);
+        }
+        if (shadowTex) {
+            mat.setProperty('shadowTexture', shadowTex);
+        }
+    }
+
+    private _createMaskFrame (): SpriteFrame {
+        const frame = new SpriteFrame();
+        const image = new ImageAsset();
+        image.reset({
+            _data: new Uint8Array([0, 0, 0, 0]),
+            width: 1,
+            height: 1,
+            format: PixelFormat.RGBA8888,
+            _compressed: false,
+        });
+        const texture = new Texture2D();
+        texture.image = image;
+        frame.texture = texture;
+        return frame;
+    }
+
+    private _destroyMaskFrame (frame: SpriteFrame | null): void {
+        if (!frame) {
+            return;
+        }
+        const tex = frame.texture as Texture2D | null;
+        frame.destroy();
+        if (tex) {
+            if (tex.image) {
+                tex.image.destroy();
+            }
+            tex.destroy();
+        }
+    }
+
     public onEnable (): void {
         super.onEnable();
 
@@ -899,6 +1169,10 @@ export class Label extends UIRenderer {
     }
 
     private destroyTtfSpriteFrame (): void {
+        this._destroyMaskFrame(this._gradientOutlineFrame);
+        this._destroyMaskFrame(this._gradientShadowFrame);
+        this._gradientOutlineFrame = null;
+        this._gradientShadowFrame = null;
         if (!this._ttfSpriteFrame) {
             return;
         }
@@ -1095,6 +1369,17 @@ export class Label extends UIRenderer {
             this._instanceMaterialType = InstanceMaterialType.ADD_COLOR_AND_TEXTURE;
         }
         this.updateMaterial();
+    }
+
+    // [m2-gradient]
+    protected _updateBuiltinMaterial (): Material {
+        if (this.canDrawGradient()) {
+            const mat = builtinResMgr.get<Material>('ui-label-gradient-material');
+            if (mat) {
+                return mat;
+            }
+        }
+        return super._updateBuiltinMaterial();
     }
 
     /**

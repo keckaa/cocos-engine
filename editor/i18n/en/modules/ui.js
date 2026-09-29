@@ -124,13 +124,40 @@ module.exports = {
                         displayName: 'Shadow Blur',
                         tooltip: 'A non-negative float specifying the level of shadow blur.',
                     },
+                    'textGradient': {
+                        displayName: 'Text Gradient',
+                        tooltip: 'Per-line vertical gradient for the fill. When off, Color is used.<br>Does not tint outline or shadow. System font and TTF only.',
+                    },
+                    'textGradientBegin': {
+                        displayName: 'Text Gradient Top',
+                        tooltip: 'Top color of the text gradient on each line.',
+                    },
+                    'textGradientEnd': {
+                        displayName: 'Text Gradient Bottom',
+                        tooltip: 'Bottom color of the text gradient on each line.',
+                    },
+                    'outlineGradient': {
+                        displayName: 'Outline Gradient',
+                        tooltip: 'Per-line vertical gradient for the outline. Overrides Outline Color.<br>Does not tint text or shadow. Width still comes from Outline Width.',
+                    },
+                    'outlineGradientBegin': {
+                        displayName: 'Outline Gradient Top',
+                        tooltip: 'Top color of the outline gradient on each line.',
+                    },
+                    'outlineGradientEnd': {
+                        displayName: 'Outline Gradient Bottom',
+                        tooltip: 'Bottom color of the outline gradient on each line.',
+                    },
                 },
             },
             'RichText': {
                 properties: {
                     'string': {
                         displayName: 'string',
-                        tooltip: 'Text of the RichText, you could use BBcode in the string.',
+                        tooltip: 'Text of the RichText, you could use BBcode in the string.<br>' +
+                            'Text gradient: &lt;gradient begin=#ffffff end=#66ccff&gt;text&lt;/gradient&gt;. Does not combine with color.<br>' +
+                            'Outline gradient: &lt;outlineGradient begin=#ffffff end=#003366 width=2&gt;text&lt;/outlineGradient&gt;.<br>' +
+                            'If both outline and outlineGradient are on the same span, the gradient wins. A color tag stays solid.',
                     },
                     'horizontalAlign': {
                         displayName: 'Horizontal Alignment',
@@ -195,6 +222,34 @@ module.exports = {
                         displayName: 'Block input events',
                         tooltip: 'Once checked, the Rich Text will block all input events (mouse and touch) within the bounding box of the node, ' +
                             '<br>preventing the input from penetrating into the underlying node.',
+                    },
+                    'textGradient': {
+                        displayName: 'Text Gradient',
+                        tooltip: 'Per-line gradient for text that has neither a color tag nor a gradient tag. Does not tint outline or shadow.',
+                    },
+                    'textGradientBegin': {
+                        displayName: 'Text Gradient Top',
+                        tooltip: 'Top color of the default text gradient.',
+                    },
+                    'textGradientEnd': {
+                        displayName: 'Text Gradient Bottom',
+                        tooltip: 'Bottom color of the default text gradient.',
+                    },
+                    'outlineGradient': {
+                        displayName: 'Outline Gradient',
+                        tooltip: 'Per-line outline gradient for spans with neither an outline tag nor an outlineGradient tag.',
+                    },
+                    'outlineGradientBegin': {
+                        displayName: 'Outline Gradient Top',
+                        tooltip: 'Top color of the default outline gradient.',
+                    },
+                    'outlineGradientEnd': {
+                        displayName: 'Outline Gradient Bottom',
+                        tooltip: 'Bottom color of the default outline gradient.',
+                    },
+                    'outlineGradientWidth': {
+                        displayName: 'Outline Gradient Width',
+                        tooltip: 'Width of the default outline gradient. A width on the tag overrides this.',
                     },
                 },
             },

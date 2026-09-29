@@ -89,6 +89,29 @@ export class TTFUtils {
             style.hasShadow = false;
         }
 
+        // [m2-gradient]
+        const drawGradient = comp.canDrawGradient();
+        style.textGradient = drawGradient && comp.textGradient;
+        style.outlineGradient = drawGradient && comp.outlineGradient;
+        if (style.textGradient) {
+            style.textGradientBegin.set(comp.textGradientBegin);
+            style.textGradientEnd.set(comp.textGradientEnd);
+        }
+        if (style.outlineGradient) {
+            style.outlineGradientBegin.set(comp.outlineGradientBegin);
+            style.outlineGradientEnd.set(comp.outlineGradientEnd);
+            style.isOutlined = comp.outlineWidth > 0;
+            style.outlineWidth = comp.outlineWidth;
+        }
+        if (style.textGradient || style.outlineGradient) {
+            comp.ensureGradientFrames();
+            outputRenderData.outlineTexture = comp.gradientOutlineFrame;
+            outputRenderData.shadowTexture = comp.gradientShadowFrame;
+        } else {
+            outputRenderData.outlineTexture = null;
+            outputRenderData.shadowTexture = null;
+        }
+
         // render info
         style.color.set(comp.color);// may opacity bug // render Only
         outputRenderData.texture = comp.spriteFrame; // render Only
@@ -157,6 +180,9 @@ export class TTFUtils {
             this.updateUVs(comp);
             renderData.vertDirty = false;
             comp.contentWidth = outputLayoutData.nodeContentSize.width;
+            if (comp.canDrawGradient()) {
+                comp.syncGradientMaterial();
+            }
         }
 
         if (comp.spriteFrame) {
@@ -207,6 +233,8 @@ export class TTFUtils {
     }
 
     _calDynamicAtlas (comp: Label, outputLayoutData: TextOutputLayoutData): void {
+        // [m2-gradient] Extra mask textures share this quad's UV, so they cannot move into the dynamic atlas.
+        if (comp.canDrawGradient()) return;
         if (comp.cacheMode !== CacheMode.BITMAP || outputLayoutData.canvasSize.width <= 0 || outputLayoutData.canvasSize.height <= 0) return;
         const frame = comp.ttfSpriteFrame!;
         dynamicAtlasManager.packToDynamicAtlas(comp, frame);
