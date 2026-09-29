@@ -65,6 +65,9 @@ public:
 
     void frameSync() override;
 
+    bool blitExternalVideoFrame(const ExternalVideoFrame &frame, Texture *dst,
+                                std::shared_ptr<const void> lifetime = nullptr) override;
+
     void acquire(Swapchain *const *swapchains, uint32_t count) override;
     void present() override;
 

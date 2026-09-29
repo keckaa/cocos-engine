@@ -23,10 +23,11 @@
  THE SOFTWARE.
 ****************************************************************************/
 
-#import <MetalPerformanceShaders/MetalPerformanceShaders.h>
 #import <QuartzCore/CAMetalLayer.h>
 #import "MTLBuffer.h"
 #import "MTLCommandBuffer.h"
+#import <CoreVideo/CVMetalTextureCache.h>
+#import <MetalPerformanceShaders/MetalPerformanceShaders.h>
 #import "MTLDescriptorSet.h"
 #import "MTLDevice.h"
 #import "MTLFramebuffer.h"
@@ -1039,6 +1040,121 @@ void CCMTLCommandBuffer::blitTexture(Texture *srcTexture, Texture *dstTexture, c
     }
 }
 
+bool CCMTLCommandBuffer::blitExternalVideoFrame(const ExternalVideoFrame &frame,
+                                                Texture *dstTexture,
+                                                std::shared_ptr<const void> lifetime) {
+    if (!frame.isValid() || dstTexture == nullptr
+        || dstTexture->getFormat() != Format::RGBA8) {
+        return false;
+    }
+
+    auto pixelBuffer = static_cast<CVPixelBufferRef>(frame.source);
+    if (CVPixelBufferGetPixelFormatType(pixelBuffer) != kCVPixelFormatType_32BGRA) {
+        CC_LOG_ERROR("CCMTLCommandBuffer: external video pixel format is not 32BGRA");
+        return false;
+    }
+    const size_t width = CVPixelBufferGetWidth(pixelBuffer);
+    const size_t height = CVPixelBufferGetHeight(pixelBuffer);
+    if (width == 0 || height == 0
+        || width != frame.allocationWidth || height != frame.allocationHeight
+        || frame.visibleRect.width != dstTexture->getWidth()
+        || frame.visibleRect.height != dstTexture->getHeight()) {
+        CC_LOG_ERROR("CCMTLCommandBuffer: external video frame size mismatch source=%zux%zu descriptor=%ux%u crop=(%d,%d %ux%u) target=%ux%u",
+                     width, height, frame.allocationWidth, frame.allocationHeight,
+                     frame.visibleRect.x, frame.visibleRect.y,
+                     frame.visibleRect.width, frame.visibleRect.height,
+                     dstTexture->getWidth(), dstTexture->getHeight());
+        return false;
+    }
+
+    auto *ccDstTexture = static_cast<CCMTLTexture *>(dstTexture);
+    id<MTLTexture> destination = ccDstTexture->getMTLTexture();
+    id<MTLCommandBuffer> commandBuffer = getMTLCommandBuffer();
+    id<MTLDevice> device = static_cast<id<MTLDevice>>(_mtlDevice->getMTLDevice());
+    if (destination == nil || commandBuffer == nil || device == nil) return false;
+
+    CVMetalTextureCacheRef cache = nullptr;
+    const CVReturn cacheStatus = CVMetalTextureCacheCreate(
+        kCFAllocatorDefault, nil, device, nil, &cache);
+    if (cacheStatus != kCVReturnSuccess || cache == nullptr) {
+        CC_LOG_ERROR("CCMTLCommandBuffer: CVMetalTextureCacheCreate failed status=%d", cacheStatus);
+        return false;
+    }
+
+    CVMetalTextureRef importedRef = nullptr;
+    const CVReturn importStatus = CVMetalTextureCacheCreateTextureFromImage(
+        kCFAllocatorDefault, cache, pixelBuffer, nil,
+        MTLPixelFormatBGRA8Unorm, width, height, 0, &importedRef);
+    if (importStatus != kCVReturnSuccess || importedRef == nullptr) {
+        CC_LOG_ERROR("CCMTLCommandBuffer: CVPixelBuffer Metal import failed status=%d", importStatus);
+        CVMetalTextureCacheFlush(cache, 0);
+        CFRelease(cache);
+        return false;
+    }
+
+    id<MTLTexture> imported = CVMetalTextureGetTexture(importedRef);
+    MTLTextureDescriptor *descriptor = [[MTLTextureDescriptor alloc] init];
+    descriptor.textureType = MTLTextureType2D;
+    descriptor.pixelFormat = destination.pixelFormat;
+    descriptor.width = width;
+    descriptor.height = height;
+    descriptor.depth = 1;
+    descriptor.mipmapLevelCount = 1;
+    descriptor.arrayLength = 1;
+    descriptor.sampleCount = 1;
+    descriptor.storageMode = MTLStorageModePrivate;
+    descriptor.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
+    id<MTLTexture> converted = [device newTextureWithDescriptor:descriptor];
+    [descriptor release];
+    if (imported == nil || converted == nil) {
+        if (converted != nil) [converted release];
+        CFRelease(importedRef);
+        CFRelease(cache);
+        return false;
+    }
+
+    MPSImageConversion *conversion = [[MPSImageConversion alloc]
+        initWithDevice:device
+              srcAlpha:MPSAlphaTypeNonPremultiplied
+             destAlpha:MPSAlphaTypeNonPremultiplied
+       backgroundColor:nil
+        conversionInfo:nil];
+    if (conversion == nil) {
+        [converted release];
+        CFRelease(importedRef);
+        CFRelease(cache);
+        return false;
+    }
+    [conversion encodeToCommandBuffer:commandBuffer
+                          sourceTexture:imported
+                     destinationTexture:converted];
+    [conversion release];
+
+    id<MTLBlitCommandEncoder> encoder = [commandBuffer blitCommandEncoder];
+    [encoder copyFromTexture:converted
+                 sourceSlice:0
+                 sourceLevel:0
+                sourceOrigin:MTLOriginMake(frame.visibleRect.x, frame.visibleRect.y, 0)
+                  sourceSize:MTLSizeMake(frame.visibleRect.width, frame.visibleRect.height, 1)
+                   toTexture:destination
+            destinationSlice:0
+            destinationLevel:0
+           destinationOrigin:MTLOriginMake(0, 0, 0)];
+    [encoder endEncoding];
+
+    if (lifetime != nullptr) {
+        auto retainedLifetime = std::make_shared<std::shared_ptr<const void>>(std::move(lifetime));
+        [commandBuffer addCompletedHandler:^(id<MTLCommandBuffer> completedBuffer) {
+            std::ignore = completedBuffer;
+            std::ignore = retainedLifetime;
+        }];
+    }
+    [converted release];
+    CFRelease(importedRef);
+    CFRelease(cache);
+    return true;
+}
+
 void CCMTLCommandBuffer::dispatch(const DispatchInfo &info) {
     if (_firstDirtyDescriptorSet < _GPUDescriptorSets.size()) {
         bindDescriptorSets();
@@ -1179,4 +1295,3 @@ void CCMTLCommandBuffer::waitFence() {
 
 } // namespace gfx
 } // namespace cc
-

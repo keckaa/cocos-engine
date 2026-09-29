@@ -97,12 +97,13 @@ static ALenum alSourceAddNotificationExt(ALuint sid, ALuint notificationID, alSo
     if (self.needReactiveContext) {
         self.needReactiveContext = false;
         NSError *error = nil;
-        BOOL success = [[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryAmbient error:&error];
+        // The application owns the global category and mode after engine startup.
+        // Reapplying Ambient here would overwrite Playback/MoviePlayback policies.
+        BOOL success = [[AVAudioSession sharedInstance] setActive:YES error:&error];
         if (!success) {
-            ALOGE("Fail to set audio session.");
+            ALOGE("Fail to reactivate audio session: %s", [[error localizedDescription] UTF8String]);
             return;
         }
-        [[AVAudioSession sharedInstance] setActive:YES error:&error];
         if (!alcMakeContextCurrent(s_ALContext)) {
             ALOGE("audio context is invalid, need to recreate!");
         }
