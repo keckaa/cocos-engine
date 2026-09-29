@@ -486,6 +486,7 @@ export class WebGPUDevice extends Device {
         this._adapter = await gpu?.requestAdapter();
         const maxVertAttrs = this._adapter!.limits.maxVertexAttributes;
         const maxSampledTexPerShaderStage = this._adapter!.limits.maxSampledTexturesPerShaderStage;
+        const maxUniformBuffersPerShaderStage = this._adapter!.limits.maxUniformBuffersPerShaderStage;
         const submitFeatures: GPUFeatureName[] = [];
         if (this._adapter!.features.has('float32-filterable')) {
             submitFeatures.push('float32-filterable');
@@ -497,6 +498,7 @@ export class WebGPUDevice extends Device {
                 // Must be changed, default support for 16 is not enough
                 maxVertexAttributes: maxVertAttrs,
                 maxSampledTexturesPerShaderStage: maxSampledTexPerShaderStage,
+                maxUniformBuffersPerShaderStage,
             },
             requiredFeatures: submitFeatures,
         });
@@ -546,11 +548,10 @@ export class WebGPUDevice extends Device {
         this._caps.uboOffsetAlignment = 256;
         this._caps.maxUniformBufferBindings = 12;
         this._caps.maxVertexAttributes = limits.maxVertexAttributes;
-        this._caps.maxUniformBufferBindings = limits.maxUniformBufferBindingSize;
         this._caps.maxTextureSize = limits.maxTextureDimension2D;
         this._caps.maxArrayTextureLayers = limits.maxTextureArrayLayers;
         this._caps.max3DTextureSize = limits.maxTextureDimension3D;
-        this._caps.uboOffsetAlignment  = limits.minUniformBufferOffsetAlignment;
+        this._caps.uboOffsetAlignment = device.limits.minUniformBufferOffsetAlignment;
 
         const features = this._adapter!.features;
         // FIXME: require by query
