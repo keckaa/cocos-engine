@@ -105,17 +105,22 @@ IDownloadTask *DownloaderApple::createCoTask(std::shared_ptr<const DownloadTask>
     DeclareDownloaderImplVar;
     if (task->storagePath.length()) {
 #if CC_PLATFORM == CC_PLATFORM_IOS
-        NSString *requesetURL = [NSString stringWithFormat:@"%s", task->requestURL.c_str()];
-        NSString *savaPath = [NSString stringWithFormat:@"%s", (cc::FileUtils::getInstance()->getWritablePath() + "resumeData.plist").c_str()];
-        NSDictionary *dict = [NSDictionary dictionaryWithContentsOfFile:savaPath];
-        NSString *hasResumeData = [dict objectForKey:requesetURL];
-        if ([hasResumeData isEqual: @"YES"]) {
+        const auto &hints = [impl getHints];
+        if (hints.useBackgroundSession) {
+            NSString *requesetURL = [NSString stringWithFormat:@"%s", task->requestURL.c_str()];
+            NSString *savaPath = [NSString stringWithFormat:@"%s", (cc::FileUtils::getInstance()->getWritablePath() + "resumeData.plist").c_str()];
+            NSDictionary *dict = [NSDictionary dictionaryWithContentsOfFile:savaPath];
+            NSString *hasResumeData = [dict objectForKey:requesetURL];
+            if ([hasResumeData isEqual: @"YES"]) {
                 CC_CURRENT_ENGINE()->getScheduler()->schedule([=](float dt) mutable {
                     coTask->downloadTask = [impl createDownloadTask:task];
-                },this , 0, 0, 0.1F, false, task->requestURL);
+                }, this, 0, 0, 0.1F, false, task->requestURL);
             } else {
                 coTask->downloadTask = [impl createDownloadTask:task];
             }
+        } else {
+            coTask->downloadTask = [impl createDownloadTask:task];
+        }
 #else
         coTask->downloadTask = [impl createDownloadTask:task];
 #endif
@@ -204,27 +209,32 @@ void DownloaderApple::abort(const std::unique_ptr<IDownloadTask> &task) {
     // create task dictionary
     self.taskDict = [NSMutableDictionary dictionary];
 
-#if CC_PLATFORM == CC_PLATFORM_IOS 
-    // create backgroundSession for iOS to support background download
-    self.downloadSession = [self backgroundURLSession];
+#if CC_PLATFORM == CC_PLATFORM_IOS
+    if (_hints.useBackgroundSession) {
+        // create backgroundSession for iOS to support background download
+        self.downloadSession = [self backgroundURLSession];
 
-    // cancel and save last running tasks
-    [self.downloadSession getTasksWithCompletionHandler:^(NSArray *dataTasks, NSArray *uploadTasks, NSArray *downloadTasks) {
-        for (NSURLSessionDownloadTask *downloadTask in downloadTasks) {
-            // cancelTask with resume Data
-            if ((long)downloadTask.state == 0) {
-                [(NSURLSessionDownloadTask *)downloadTask cancelByProducingResumeData:^(NSData *resumeData) {
-                    if(downloadTask.originalRequest.URL.absoluteString) {
-                        NSString *tempFilePathWithHash = [NSString stringWithFormat:@"%s%lu%s", cc::FileUtils::getInstance()->getWritablePath().c_str(), (unsigned long)[downloadTask.originalRequest.URL.absoluteString hash], _hints.tempFileNameSuffix.c_str()];
-                        [resumeData writeToFile:tempFilePathWithHash atomically:YES];
-                    } else if (downloadTask.currentRequest.URL.absoluteString) {
-                            NSString *tempFilePathWithHash = [NSString stringWithFormat:@"%s%lu%s", cc::FileUtils::getInstance()->getWritablePath().c_str(), (unsigned long)[downloadTask.currentRequest.URL.absoluteString hash], _hints.tempFileNameSuffix.c_str()];
-                        [resumeData writeToFile:tempFilePathWithHash atomically:YES];
-                    }
-                }];
+        // cancel and save last running tasks
+        [self.downloadSession getTasksWithCompletionHandler:^(NSArray *dataTasks, NSArray *uploadTasks, NSArray *downloadTasks) {
+            for (NSURLSessionDownloadTask *downloadTask in downloadTasks) {
+                // cancelTask with resume Data
+                if ((long)downloadTask.state == 0) {
+                    [(NSURLSessionDownloadTask *)downloadTask cancelByProducingResumeData:^(NSData *resumeData) {
+                        if(downloadTask.originalRequest.URL.absoluteString) {
+                            NSString *tempFilePathWithHash = [NSString stringWithFormat:@"%s%lu%s", cc::FileUtils::getInstance()->getWritablePath().c_str(), (unsigned long)[downloadTask.originalRequest.URL.absoluteString hash], _hints.tempFileNameSuffix.c_str()];
+                            [resumeData writeToFile:tempFilePathWithHash atomically:YES];
+                        } else if (downloadTask.currentRequest.URL.absoluteString) {
+                                NSString *tempFilePathWithHash = [NSString stringWithFormat:@"%s%lu%s", cc::FileUtils::getInstance()->getWritablePath().c_str(), (unsigned long)[downloadTask.currentRequest.URL.absoluteString hash], _hints.tempFileNameSuffix.c_str()];
+                            [resumeData writeToFile:tempFilePathWithHash atomically:YES];
+                        }
+                    }];
+                }
             }
-        }
-    }];
+        }];
+    } else {
+        NSURLSessionConfiguration *defaultConfig = [NSURLSessionConfiguration defaultSessionConfiguration];
+        self.downloadSession = [NSURLSession sessionWithConfiguration:defaultConfig delegate:self delegateQueue:[NSOperationQueue mainQueue]];
+    }
 #else
     NSURLSessionConfiguration *defaultConfig = [NSURLSessionConfiguration defaultSessionConfiguration];
     self.downloadSession = [NSURLSession sessionWithConfiguration:defaultConfig delegate:self delegateQueue:[NSOperationQueue mainQueue]]; 
@@ -274,11 +284,13 @@ void DownloaderApple::abort(const std::unique_ptr<IDownloadTask> &task) {
 };
 
 - (NSURLSessionDownloadTask *)createDownloadTask:(std::shared_ptr<const cc::network::DownloadTask> &)task {
-    NSMutableDictionary *dict = [NSMutableDictionary dictionary];
-    NSString *requesetURL = [NSString stringWithFormat:@"%s", task->requestURL.c_str()];
-    [dict setObject:@"YES" forKey:requesetURL];
-    NSString *savaPath = [NSString stringWithFormat:@"%s", (cc::FileUtils::getInstance()->getWritablePath() + "resumeData.plist").c_str()];
-    [dict writeToFile:savaPath atomically:YES];
+    if (_hints.useBackgroundSession) {
+        NSMutableDictionary *dict = [NSMutableDictionary dictionary];
+        NSString *requesetURL = [NSString stringWithFormat:@"%s", task->requestURL.c_str()];
+        [dict setObject:@"YES" forKey:requesetURL];
+        NSString *savaPath = [NSString stringWithFormat:@"%s", (cc::FileUtils::getInstance()->getWritablePath() + "resumeData.plist").c_str()];
+        [dict writeToFile:savaPath atomically:YES];
+    }
 
     const char *urlStr = task->requestURL.c_str();
     DLLOG("DownloaderAppleImpl createDownloadTask: %s", urlStr);
@@ -300,7 +312,9 @@ void DownloaderApple::abort(const std::unique_ptr<IDownloadTask> &task) {
     NSData *resumeData = [NSData dataWithContentsOfFile:tempFilePath];
 
     NSString *tempFilePathWithHash = [NSString stringWithFormat:@"%s%lu%s", cc::FileUtils::getInstance()->getWritablePath().c_str(), (unsigned long)[url hash], _hints.tempFileNameSuffix.c_str()];
-    NSData *resumeData2 = [NSData dataWithContentsOfFile:tempFilePathWithHash];
+    NSData *resumeData2 = _hints.useBackgroundSession
+        ? [NSData dataWithContentsOfFile:tempFilePathWithHash]
+        : nil;
 
     NSURLSessionDownloadTask *ocTask = nil;
     if (resumeData && task->header.size() <= 0) {

@@ -2978,6 +2978,17 @@ void cmdFuncGLES2BlitTexture(GLES2Device *device, GLES2GPUTexture *gpuTextureSrc
         cache->glFramebuffer = dstFramebuffer;
     }
 
+    const GLenum framebufferStatus = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    if (framebufferStatus != GL_FRAMEBUFFER_COMPLETE) {
+        CC_LOG_ERROR("GLES2 blit rejected incomplete framebuffer: status=0x%X fbo=%u "
+                     "texture=%u renderbuffer=%u target=0x%X size=%ux%u usage=0x%X",
+                     framebufferStatus, dstFramebuffer, gpuTextureDst->glTexture,
+                     gpuTextureDst->glRenderbuffer, gpuTextureDst->glTarget,
+                     gpuTextureDst->width, gpuTextureDst->height,
+                     static_cast<uint32_t>(gpuTextureDst->usage));
+        return;
+    }
+
     device->blitManager()->draw(gpuTextureSrc, gpuTextureDst, regions, count, filter);
 }
 

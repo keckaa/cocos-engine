@@ -330,6 +330,42 @@ bool DeviceValidator::blitTexture(Texture *src, Texture *dst, const TextureBlit 
     return _actor->blitTexture(srcValidator->getActor(), dstValidator->getActor(), regions, count, filter);
 }
 
+bool DeviceValidator::validateExternalVideoFrame(const ExternalVideoFrame &frame) {
+    return frame.isValid() && _actor->validateExternalVideoFrame(frame);
+}
+
+bool DeviceValidator::blitExternalVideoFrame(const ExternalVideoFrame &frame, Texture *dst,
+                                              std::shared_ptr<const void> lifetime) {
+    if (!frame.isValid() || dst == nullptr) {
+        return false;
+    }
+
+    auto *dstValidator = static_cast<TextureValidator *>(dst);
+    if (!dstValidator->isInited()) {
+        return false;
+    }
+
+    return _actor->blitExternalVideoFrame(
+        frame, dstValidator->getActor(), std::move(lifetime));
+}
+
+bool DeviceValidator::queueExternalVideoBufferRetirement(void *source) {
+    return source != nullptr && _actor->queueExternalVideoBufferRetirement(source);
+}
+
+void DeviceValidator::releaseExternalVideoFrameTarget(Texture *dst) {
+    if (dst == nullptr) {
+        return;
+    }
+
+    auto *dstValidator = static_cast<TextureValidator *>(dst);
+    if (!dstValidator->isInited()) {
+        return;
+    }
+
+    _actor->releaseExternalVideoFrameTarget(dstValidator->getActor());
+}
+
 void DeviceValidator::flushCommands(CommandBuffer *const *cmdBuffs, uint32_t count) {
     if (!count) return;
 

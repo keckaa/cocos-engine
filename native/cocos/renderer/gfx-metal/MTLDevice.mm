@@ -200,6 +200,13 @@ void CCMTLDevice::frameSync() {
     cmdBuff->waitFence();
 }
 
+bool CCMTLDevice::blitExternalVideoFrame(const ExternalVideoFrame &frame, Texture *dst,
+                                         std::shared_ptr<const void> lifetime) {
+    if (_cmdBuff == nullptr || !frame.isValid() || dst == nullptr) return false;
+    return static_cast<CCMTLCommandBuffer *>(_cmdBuff)->blitExternalVideoFrame(
+        frame, dst, std::move(lifetime));
+}
+
 void CCMTLDevice::acquire(Swapchain *const *swapchains, uint32_t count) {
     if (_onAcquire) _onAcquire->execute();
 

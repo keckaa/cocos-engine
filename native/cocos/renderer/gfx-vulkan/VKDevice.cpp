@@ -53,6 +53,17 @@
 #include "platform/interfaces/modules/IXRInterface.h"
 #include "profiler/Profiler.h"
 
+#if defined(VK_USE_PLATFORM_ANDROID_KHR)
+    #include <android/hardware_buffer.h>
+
+static const uint32_t NATIVE_VIDEO_BLIT_VERTEX_SHADER[] =
+    #include "NativeVideoBlit.vert.inc"
+;
+static const uint32_t NATIVE_VIDEO_BLIT_FRAGMENT_SHADER[] =
+    #include "NativeVideoBlit.frag.inc"
+;
+#endif
+
 #if CC_SWAPPY_ENABLED
     #include "swappy/swappyVk.h"
 #endif
@@ -138,6 +149,10 @@ bool CCVKDevice::doInit(const DeviceInfo & /*info*/) {
     VkPhysicalDeviceFeatures2 requestedFeatures2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
     VkPhysicalDeviceVulkan11Features requestedVulkan11Features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES};
     VkPhysicalDeviceVulkan12Features requestedVulkan12Features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+#if defined(VK_USE_PLATFORM_ANDROID_KHR)
+    VkPhysicalDeviceSamplerYcbcrConversionFeatures requestedSamplerYcbcrFeatures{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SAMPLER_YCBCR_CONVERSION_FEATURES};
+#endif
     // features should be enabled like this:
     requestedFeatures2.features.textureCompressionASTC_LDR = deviceFeatures.textureCompressionASTC_LDR;
     requestedFeatures2.features.textureCompressionBC = deviceFeatures.textureCompressionBC;
@@ -169,6 +184,73 @@ bool CCVKDevice::doInit(const DeviceInfo & /*info*/) {
     VK_CHECK(vkEnumerateDeviceExtensionProperties(_gpuContext->physicalDevice, nullptr, &availableExtensionCount, nullptr));
     _gpuDevice->extensions.resize(availableExtensionCount);
     VK_CHECK(vkEnumerateDeviceExtensionProperties(_gpuContext->physicalDevice, nullptr, &availableExtensionCount, _gpuDevice->extensions.data()));
+
+#if defined(VK_USE_PLATFORM_ANDROID_KHR)
+    const bool supportsAndroidHardwareBuffer = isExtensionSupported(
+        VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME,
+        _gpuDevice->extensions);
+    const bool supportsSamplerYcbcrExtension = isExtensionSupported(
+        VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME,
+        _gpuDevice->extensions);
+    const bool supportsExternalMemoryExtension = isExtensionSupported(
+        VK_KHR_EXTERNAL_MEMORY_EXTENSION_NAME,
+        _gpuDevice->extensions);
+    const bool supportsDedicatedAllocationExtension = isExtensionSupported(
+        VK_KHR_DEDICATED_ALLOCATION_EXTENSION_NAME,
+        _gpuDevice->extensions);
+    const bool supportsMemoryRequirements2Extension = isExtensionSupported(
+        VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME,
+        _gpuDevice->extensions);
+    const bool supportsBindMemory2Extension = isExtensionSupported(
+        VK_KHR_BIND_MEMORY_2_EXTENSION_NAME,
+        _gpuDevice->extensions);
+    const bool supportsMaintenance1Extension = isExtensionSupported(
+        VK_KHR_MAINTENANCE1_EXTENSION_NAME,
+        _gpuDevice->extensions);
+    VkPhysicalDeviceSamplerYcbcrConversionFeatures samplerYcbcrFeatures{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SAMPLER_YCBCR_CONVERSION_FEATURES};
+    VkPhysicalDeviceFeatures2 videoFeatures2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+    videoFeatures2.pNext = &samplerYcbcrFeatures;
+    if (_gpuDevice->minorVersion >= 1) {
+        vkGetPhysicalDeviceFeatures2(_gpuContext->physicalDevice, &videoFeatures2);
+    } else if (_gpuContext->checkExtension(VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME)) {
+        vkGetPhysicalDeviceFeatures2KHR(_gpuContext->physicalDevice, &videoFeatures2);
+    }
+    const bool samplerYcbcrFeature = samplerYcbcrFeatures.samplerYcbcrConversion == VK_TRUE;
+    const bool usesCoreVulkan11Dependencies = _gpuDevice->minorVersion >= 1;
+    const bool supportsVulkan10Dependencies =
+        supportsSamplerYcbcrExtension
+        && supportsExternalMemoryExtension
+        && supportsDedicatedAllocationExtension
+        && supportsMemoryRequirements2Extension
+        && supportsBindMemory2Extension
+        && supportsMaintenance1Extension;
+    const bool supportsNativeVideoGpu = supportsAndroidHardwareBuffer
+        && samplerYcbcrFeature
+        && (usesCoreVulkan11Dependencies || supportsVulkan10Dependencies);
+    CC_LOG_INFO(
+        "[NativeVideoGPU] Vulkan available api=%u.%u supported=%s ahb=%s samplerYcbcrFeature=%s samplerYcbcrExt=%s externalMemoryExt=%s dedicatedAllocationExt=%s memoryRequirements2Ext=%s bindMemory2Ext=%s maintenance1Ext=%s",
+        _gpuContext->majorVersion, _gpuContext->minorVersion,
+        supportsNativeVideoGpu ? "true" : "false",
+        supportsAndroidHardwareBuffer ? "true" : "false",
+        samplerYcbcrFeature ? "true" : "false",
+        supportsSamplerYcbcrExtension ? "true" : "false",
+        supportsExternalMemoryExtension ? "true" : "false",
+        supportsDedicatedAllocationExtension ? "true" : "false",
+        supportsMemoryRequirements2Extension ? "true" : "false",
+        supportsBindMemory2Extension ? "true" : "false",
+        supportsMaintenance1Extension ? "true" : "false");
+    if (supportsNativeVideoGpu) {
+        requestedExtensions.push_back(VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME);
+        requestedSamplerYcbcrFeatures.samplerYcbcrConversion = VK_TRUE;
+        if (!usesCoreVulkan11Dependencies) {
+            requestedExtensions.push_back(VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME);
+            requestedExtensions.push_back(VK_KHR_EXTERNAL_MEMORY_EXTENSION_NAME);
+            requestedExtensions.push_back(VK_KHR_BIND_MEMORY_2_EXTENSION_NAME);
+            requestedExtensions.push_back(VK_KHR_MAINTENANCE1_EXTENSION_NAME);
+        }
+    }
+#endif
 
 #if CC_SWAPPY_ENABLED
     uint32_t swappyRequiredExtensionCount = 0;
@@ -231,8 +313,15 @@ bool CCVKDevice::doInit(const DeviceInfo & /*info*/) {
     } else {
         deviceCreateInfo.pNext = &requestedFeatures2;
         if (_gpuDevice->minorVersion >= 2) {
+#if defined(VK_USE_PLATFORM_ANDROID_KHR)
+            requestedVulkan11Features.samplerYcbcrConversion = supportsNativeVideoGpu ? VK_TRUE : VK_FALSE;
+#endif
             requestedFeatures2.pNext = &requestedVulkan11Features;
             requestedVulkan11Features.pNext = &requestedVulkan12Features;
+#if defined(VK_USE_PLATFORM_ANDROID_KHR)
+        } else if (supportsNativeVideoGpu) {
+            requestedFeatures2.pNext = &requestedSamplerYcbcrFeatures;
+#endif
         }
     }
 
@@ -242,6 +331,13 @@ bool CCVKDevice::doInit(const DeviceInfo & /*info*/) {
         VK_CHECK(vkCreateDevice(_gpuContext->physicalDevice, &deviceCreateInfo, nullptr, &_gpuDevice->vkDevice));
     }
     volkLoadDevice(_gpuDevice->vkDevice);
+
+#if defined(VK_USE_PLATFORM_ANDROID_KHR)
+    CC_LOG_INFO("[NativeVideoGPU] Vulkan enabled supported=%s ahb=%s samplerYcbcrFeature=%s",
+                supportsNativeVideoGpu ? "true" : "false",
+                checkExtension(VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME) ? "true" : "false",
+                supportsNativeVideoGpu ? "true" : "false");
+#endif
 
     SPIRVUtils::getInstance()->initialize(static_cast<int>(_gpuDevice->minorVersion));
 
@@ -409,6 +505,10 @@ bool CCVKDevice::doInit(const DeviceInfo & /*info*/) {
         _gpuRecycleBins.push_back(std::make_unique<CCVKGPURecycleBin>(_gpuDevice.get()));
         _gpuStagingBufferPools.push_back(std::make_unique<CCVKGPUStagingBufferPool>(_gpuDevice.get()));
     }
+#if defined(VK_USE_PLATFORM_ANDROID_KHR)
+    _nativeVideoVulkanState = std::make_unique<NativeVideoVulkanState>();
+    resizeAndroidVideoInFlight(backBufferCount);
+#endif
 
     _gpuBufferHub = std::make_unique<CCVKGPUBufferHub>(_gpuDevice.get());
     _gpuIAHub = std::make_unique<CCVKGPUInputAssemblerHub>(_gpuDevice.get());
@@ -509,6 +609,10 @@ bool CCVKDevice::doInit(const DeviceInfo & /*info*/) {
 
 void CCVKDevice::doDestroy() {
     waitAllFences();
+
+#if defined(VK_USE_PLATFORM_ANDROID_KHR)
+    _nativeVideoVulkanState.reset();
+#endif
 
     SPIRVUtils::getInstance()->destroy();
 
@@ -717,6 +821,9 @@ void CCVKDevice::present() {
                                  gpuFencePool()->data(), VK_TRUE, DEFAULT_TIMEOUT));
     }
 
+#if defined(VK_USE_PLATFORM_ANDROID_KHR)
+    clearAndroidVideoInFlight(_gpuDevice->curBackBufferIndex);
+#endif
     gpuFencePool()->reset();
     gpuRecycleBin()->clear();
     gpuStagingBufferPool()->reset();
@@ -750,6 +857,1326 @@ void CCVKDevice::waitAllFences() {
     }
 }
 
+#if defined(VK_USE_PLATFORM_ANDROID_KHR)
+namespace {
+
+bool nativeVideoComponentMappingEquals(const VkComponentMapping &lhs,
+                                       const VkComponentMapping &rhs) {
+    return lhs.r == rhs.r && lhs.g == rhs.g && lhs.b == rhs.b && lhs.a == rhs.a;
+}
+
+struct NativeVideoCropPushConstants {
+    float offsetX{0.F};
+    float offsetY{0.F};
+    float scaleX{1.F};
+    float scaleY{1.F};
+};
+
+struct NativeVideoPipelineResource {
+    VkDevice device{VK_NULL_HANDLE};
+    VkFormat sourceFormat{VK_FORMAT_UNDEFINED};
+    uint64_t externalFormat{0};
+    VkSamplerYcbcrModelConversion model{VK_SAMPLER_YCBCR_MODEL_CONVERSION_RGB_IDENTITY};
+    VkSamplerYcbcrRange range{VK_SAMPLER_YCBCR_RANGE_ITU_FULL};
+    VkComponentMapping components{};
+    VkChromaLocation xChromaOffset{VK_CHROMA_LOCATION_COSITED_EVEN};
+    VkChromaLocation yChromaOffset{VK_CHROMA_LOCATION_COSITED_EVEN};
+    VkFilter filter{VK_FILTER_NEAREST};
+    VkFormat targetFormat{VK_FORMAT_UNDEFINED};
+    VkSamplerYcbcrConversion conversion{VK_NULL_HANDLE};
+    VkSampler sampler{VK_NULL_HANDLE};
+    VkDescriptorSetLayout descriptorSetLayout{VK_NULL_HANDLE};
+    VkPipelineLayout pipelineLayout{VK_NULL_HANDLE};
+    VkRenderPass renderPass{VK_NULL_HANDLE};
+    VkShaderModule vertexShader{VK_NULL_HANDLE};
+    VkShaderModule fragmentShader{VK_NULL_HANDLE};
+    VkPipeline pipeline{VK_NULL_HANDLE};
+
+    ~NativeVideoPipelineResource() {
+        if (pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device, pipeline, nullptr);
+        if (vertexShader != VK_NULL_HANDLE) vkDestroyShaderModule(device, vertexShader, nullptr);
+        if (fragmentShader != VK_NULL_HANDLE) vkDestroyShaderModule(device, fragmentShader, nullptr);
+        if (renderPass != VK_NULL_HANDLE) vkDestroyRenderPass(device, renderPass, nullptr);
+        if (pipelineLayout != VK_NULL_HANDLE) vkDestroyPipelineLayout(device, pipelineLayout, nullptr);
+        if (descriptorSetLayout != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(device, descriptorSetLayout, nullptr);
+        if (sampler != VK_NULL_HANDLE) vkDestroySampler(device, sampler, nullptr);
+        if (conversion != VK_NULL_HANDLE) vkDestroySamplerYcbcrConversion(device, conversion, nullptr);
+    }
+
+    bool matches(const VkAndroidHardwareBufferFormatPropertiesANDROID &properties,
+                 VkFilter candidateFilter, VkFormat candidateTargetFormat) const {
+        return sourceFormat == properties.format
+            && externalFormat == properties.externalFormat
+            && model == properties.suggestedYcbcrModel
+            && range == properties.suggestedYcbcrRange
+            && nativeVideoComponentMappingEquals(
+                components, properties.samplerYcbcrConversionComponents)
+            && xChromaOffset == properties.suggestedXChromaOffset
+            && yChromaOffset == properties.suggestedYChromaOffset
+            && filter == candidateFilter
+            && targetFormat == candidateTargetFormat;
+    }
+};
+
+struct NativeVideoImportResource {
+    VkDevice device{VK_NULL_HANDLE};
+    AHardwareBuffer *hardwareBuffer{nullptr};
+    std::shared_ptr<NativeVideoPipelineResource> pipeline;
+    VkImage image{VK_NULL_HANDLE};
+    VkDeviceMemory memory{VK_NULL_HANDLE};
+    VkImageView imageView{VK_NULL_HANDLE};
+    VkDescriptorPool descriptorPool{VK_NULL_HANDLE};
+    VkDescriptorSet descriptorSet{VK_NULL_HANDLE};
+
+    ~NativeVideoImportResource() {
+        if (descriptorPool != VK_NULL_HANDLE) vkDestroyDescriptorPool(device, descriptorPool, nullptr);
+        if (imageView != VK_NULL_HANDLE) vkDestroyImageView(device, imageView, nullptr);
+        if (image != VK_NULL_HANDLE) vkDestroyImage(device, image, nullptr);
+        if (memory != VK_NULL_HANDLE) vkFreeMemory(device, memory, nullptr);
+        if (hardwareBuffer != nullptr) AHardwareBuffer_release(hardwareBuffer);
+    }
+};
+
+struct NativeVideoTargetResource {
+    VkDevice device{VK_NULL_HANDLE};
+    std::shared_ptr<NativeVideoPipelineResource> pipeline;
+    VkImage targetImage{VK_NULL_HANDLE};
+    VkImageView targetImageView{VK_NULL_HANDLE};
+    uint32_t width{0};
+    uint32_t height{0};
+    VkFramebuffer framebuffer{VK_NULL_HANDLE};
+
+    ~NativeVideoTargetResource() {
+        if (framebuffer != VK_NULL_HANDLE) vkDestroyFramebuffer(device, framebuffer, nullptr);
+    }
+};
+
+struct NativeVideoInFlightResource {
+    std::shared_ptr<NativeVideoImportResource> imported;
+    std::shared_ptr<NativeVideoTargetResource> target;
+    std::shared_ptr<const void> lifetime;
+};
+
+} // namespace
+
+struct CCVKDevice::NativeVideoVulkanState {
+    ccstd::vector<std::shared_ptr<NativeVideoPipelineResource>> pipelines;
+    ccstd::vector<std::shared_ptr<NativeVideoImportResource>> imports;
+    ccstd::vector<std::shared_ptr<NativeVideoTargetResource>> targets;
+    ccstd::vector<ccstd::vector<std::unique_ptr<NativeVideoInFlightResource>>> inFlight;
+    std::mutex retiredBuffersMutex;
+    ccstd::vector<AHardwareBuffer *> retiredBuffers;
+
+    ~NativeVideoVulkanState() {
+        for (auto *buffer : retiredBuffers) {
+            if (buffer != nullptr) AHardwareBuffer_release(buffer);
+        }
+    }
+    uint64_t importCacheHits{0};
+    uint64_t importCacheMisses{0};
+    uint64_t targetCacheHits{0};
+    uint64_t targetCacheMisses{0};
+};
+
+bool CCVKDevice::validateAndroidHardwareBuffer(const ExternalVideoFrame &frame) {
+    return processAndroidHardwareBufferLegacy(frame, nullptr, nullptr);
+}
+
+bool CCVKDevice::validateExternalVideoFrame(const ExternalVideoFrame &frame) {
+    return validateAndroidHardwareBuffer(frame);
+}
+
+bool CCVKDevice::blitExternalVideoFrame(const ExternalVideoFrame &frame, Texture *target,
+                                        std::shared_ptr<const void> lifetime) {
+    return processAndroidHardwareBuffer(frame, target, std::move(lifetime));
+}
+
+void CCVKDevice::releaseExternalVideoFrameTarget(Texture *target) {
+    if (!_nativeVideoVulkanState || target == nullptr) {
+        return;
+    }
+
+    auto *vkTarget = static_cast<CCVKTexture *>(target);
+    auto *targetTexture = vkTarget->gpuTexture();
+    auto *targetView = vkTarget->gpuTextureView();
+    const VkImage targetImage = targetTexture != nullptr ? targetTexture->vkImage : VK_NULL_HANDLE;
+    const VkImageView targetImageView = targetView != nullptr ? targetView->vkImageView : VK_NULL_HANDLE;
+    for (auto it = _nativeVideoVulkanState->targets.begin();
+         it != _nativeVideoVulkanState->targets.end();) {
+        const auto &candidate = *it;
+        if (candidate->targetImage == targetImage
+            || candidate->targetImageView == targetImageView) {
+            it = _nativeVideoVulkanState->targets.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+void CCVKDevice::resizeAndroidVideoInFlight(uint32_t backBufferCount) {
+    if (!_nativeVideoVulkanState) {
+        return;
+    }
+    _nativeVideoVulkanState->inFlight.resize(backBufferCount);
+}
+
+void CCVKDevice::clearAndroidVideoInFlight(uint32_t backBufferIndex) {
+    if (!_nativeVideoVulkanState
+        || backBufferIndex >= _nativeVideoVulkanState->inFlight.size()) {
+        return;
+    }
+    const size_t released = _nativeVideoVulkanState->inFlight[backBufferIndex].size();
+    if (released != 0) {
+        CC_LOG_INFO("[NativeVideoGPU] in-flight action=clear backBuffer=%u count=%zu",
+                    backBufferIndex, released);
+        _nativeVideoVulkanState->inFlight[backBufferIndex].clear();
+    }
+    drainRetiredAndroidVideoBuffers();
+}
+
+bool CCVKDevice::queueExternalVideoBufferRetirement(void *source) {
+    if (!_nativeVideoVulkanState || source == nullptr) return false;
+    auto *buffer = static_cast<AHardwareBuffer *>(source);
+    {
+        std::lock_guard<std::mutex> lock(_nativeVideoVulkanState->retiredBuffersMutex);
+        _nativeVideoVulkanState->retiredBuffers.push_back(buffer);
+    }
+    CC_LOG_INFO("[NativeVideoGPU] retired buffer queued buffer=%p", source);
+    return true;
+}
+
+void CCVKDevice::drainRetiredAndroidVideoBuffers() {
+    if (!_nativeVideoVulkanState) return;
+    ccstd::vector<AHardwareBuffer *> retiredBuffers;
+    {
+        std::lock_guard<std::mutex> lock(_nativeVideoVulkanState->retiredBuffersMutex);
+        retiredBuffers.swap(_nativeVideoVulkanState->retiredBuffers);
+    }
+    ccstd::vector<AHardwareBuffer *> deferred;
+    for (auto *buffer : retiredBuffers) {
+        const bool inFlight = std::any_of(
+            _nativeVideoVulkanState->inFlight.begin(),
+            _nativeVideoVulkanState->inFlight.end(),
+            [buffer](const auto &bucket) {
+                return std::any_of(bucket.begin(), bucket.end(), [buffer](const auto &resource) {
+                    return resource != nullptr && resource->imported != nullptr
+                        && resource->imported->hardwareBuffer == buffer;
+                });
+            });
+        if (inFlight) {
+            deferred.push_back(buffer);
+            continue;
+        }
+        size_t removed = 0;
+        for (auto it = _nativeVideoVulkanState->imports.begin();
+             it != _nativeVideoVulkanState->imports.end();) {
+            if (*it != nullptr && (*it)->hardwareBuffer == buffer) {
+                it = _nativeVideoVulkanState->imports.erase(it);
+                ++removed;
+            } else {
+                ++it;
+            }
+        }
+        CC_LOG_INFO("[NativeVideoGPU] retired buffer drained buffer=%p importsRemoved=%zu",
+                    static_cast<void *>(buffer), removed);
+        AHardwareBuffer_release(buffer);
+    }
+    if (!deferred.empty()) {
+        std::lock_guard<std::mutex> lock(_nativeVideoVulkanState->retiredBuffersMutex);
+        _nativeVideoVulkanState->retiredBuffers.insert(
+            _nativeVideoVulkanState->retiredBuffers.end(), deferred.begin(), deferred.end());
+    }
+}
+
+void CCVKDevice::synchronizeAndroidVideoInFlight() {
+    if (!_nativeVideoVulkanState) {
+        return;
+    }
+
+    size_t inFlightCount = 0;
+    for (const auto &bucket : _nativeVideoVulkanState->inFlight) {
+        inFlightCount += bucket.size();
+    }
+    if (inFlightCount < 2) {
+        return;
+    }
+
+    // Flush the high-level frame-bridge command buffer before waiting. The
+    // current native-video blit may still be batched there and is not yet
+    // represented by a per-backbuffer fence.
+    gpuTransportHub()->checkIn(
+        [](CCVKGPUCommandBuffer * /*gpuCommandBuffer*/) {}, true);
+    waitAllFences();
+    for (auto &bucket : _nativeVideoVulkanState->inFlight) {
+        bucket.clear();
+    }
+    CC_LOG_INFO("[NativeVideoGPU] synchronized Android video in-flight frames count=%zu",
+                inFlightCount);
+}
+
+bool CCVKDevice::processAndroidHardwareBuffer(const ExternalVideoFrame &frame, Texture *target,
+                                              std::shared_ptr<const void> lifetime) {
+    if (!frame.isValid()
+        || target == nullptr
+        || !checkExtension(VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME)
+        || vkGetAndroidHardwareBufferPropertiesANDROID == nullptr) {
+        CC_LOG_WARNING("[NativeVideoGPU] AHardwareBuffer import unavailable");
+        return false;
+    }
+
+    auto *vkTarget = static_cast<CCVKTexture *>(target);
+    auto *targetTexture = vkTarget->gpuTexture();
+    auto *targetView = vkTarget->gpuTextureView();
+    if (targetTexture == nullptr || targetView == nullptr
+        || targetTexture->vkImage == VK_NULL_HANDLE
+        || targetView->vkImageView == VK_NULL_HANDLE
+        || target->getFormat() != Format::RGBA8
+        || !hasFlag(target->getInfo().usage, TextureUsageBit::COLOR_ATTACHMENT)) {
+        CC_LOG_WARNING("[NativeVideoGPU] target RenderTexture is not an RGBA8 color attachment");
+        return false;
+    }
+
+    auto *hardwareBuffer = static_cast<AHardwareBuffer *>(frame.source);
+    AHardwareBuffer_Desc desc{};
+    AHardwareBuffer_describe(hardwareBuffer, &desc);
+    if (desc.width == 0 || desc.height == 0
+        || desc.width != frame.allocationWidth || desc.height != frame.allocationHeight
+        || targetTexture->width != frame.visibleRect.width
+        || targetTexture->height != frame.visibleRect.height
+        || (desc.usage & AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE) == 0) {
+        CC_LOG_WARNING("[NativeVideoGPU] AHardwareBuffer frame rejected allocation=%ux%u descriptor=%ux%u crop=(%d,%d %ux%u) target=%ux%u usage=%llu",
+                       desc.width, desc.height, frame.allocationWidth, frame.allocationHeight,
+                       frame.visibleRect.x, frame.visibleRect.y,
+                       frame.visibleRect.width, frame.visibleRect.height,
+                       targetTexture->width, targetTexture->height,
+                       static_cast<unsigned long long>(desc.usage));
+        return false;
+    }
+
+    VkAndroidHardwareBufferFormatPropertiesANDROID formatProperties{
+        VK_STRUCTURE_TYPE_ANDROID_HARDWARE_BUFFER_FORMAT_PROPERTIES_ANDROID};
+    VkAndroidHardwareBufferPropertiesANDROID properties{
+        VK_STRUCTURE_TYPE_ANDROID_HARDWARE_BUFFER_PROPERTIES_ANDROID};
+    properties.pNext = &formatProperties;
+    VkResult result = vkGetAndroidHardwareBufferPropertiesANDROID(
+        _gpuDevice->vkDevice, hardwareBuffer, &properties);
+    if (result != VK_SUCCESS || properties.allocationSize == 0 || properties.memoryTypeBits == 0
+        || (formatProperties.format == VK_FORMAT_UNDEFINED && formatProperties.externalFormat == 0)) {
+        CC_LOG_WARNING("[NativeVideoGPU] AHardwareBuffer properties failed result=%d allocation=%llu memoryTypes=%u format=%d externalFormat=%llu",
+                       result, static_cast<unsigned long long>(properties.allocationSize),
+                       properties.memoryTypeBits, formatProperties.format,
+                       static_cast<unsigned long long>(formatProperties.externalFormat));
+        return false;
+    }
+
+    uint32_t memoryTypeIndex = 0;
+    while (memoryTypeIndex < VK_MAX_MEMORY_TYPES
+           && (properties.memoryTypeBits & (1U << memoryTypeIndex)) == 0) {
+        ++memoryTypeIndex;
+    }
+    if (memoryTypeIndex == VK_MAX_MEMORY_TYPES) {
+        CC_LOG_WARNING("[NativeVideoGPU] AHardwareBuffer has no importable memory type");
+        return false;
+    }
+
+    const bool supportsLinearFilter =
+        (formatProperties.formatFeatures
+         & VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_LINEAR_FILTER_BIT) != 0;
+    const VkFilter filter = supportsLinearFilter ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+    if (!_nativeVideoVulkanState) {
+        _nativeVideoVulkanState = std::make_unique<NativeVideoVulkanState>();
+        _nativeVideoVulkanState->inFlight.resize(_gpuDevice->backBufferCount);
+    }
+    synchronizeAndroidVideoInFlight();
+    drainRetiredAndroidVideoBuffers();
+
+    std::shared_ptr<NativeVideoPipelineResource> pipeline;
+    for (const auto &candidate : _nativeVideoVulkanState->pipelines) {
+        if (candidate->matches(formatProperties, filter, mapVkFormat(Format::RGBA8, _gpuDevice.get()))) {
+            pipeline = candidate;
+            break;
+        }
+    }
+
+    if (!pipeline) {
+        pipeline = std::make_shared<NativeVideoPipelineResource>();
+        pipeline->device = _gpuDevice->vkDevice;
+        pipeline->sourceFormat = formatProperties.format;
+        pipeline->externalFormat = formatProperties.externalFormat;
+        pipeline->model = formatProperties.suggestedYcbcrModel;
+        pipeline->range = formatProperties.suggestedYcbcrRange;
+        pipeline->components = formatProperties.samplerYcbcrConversionComponents;
+        pipeline->xChromaOffset = formatProperties.suggestedXChromaOffset;
+        pipeline->yChromaOffset = formatProperties.suggestedYChromaOffset;
+        pipeline->filter = filter;
+        pipeline->targetFormat = mapVkFormat(Format::RGBA8, _gpuDevice.get());
+
+        VkExternalFormatANDROID conversionExternalFormat{
+            VK_STRUCTURE_TYPE_EXTERNAL_FORMAT_ANDROID};
+        conversionExternalFormat.externalFormat = formatProperties.externalFormat;
+        VkSamplerYcbcrConversionCreateInfo conversionInfo{
+            VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_CREATE_INFO};
+        if (formatProperties.format == VK_FORMAT_UNDEFINED) {
+            conversionInfo.pNext = &conversionExternalFormat;
+        }
+        conversionInfo.format = formatProperties.format;
+        conversionInfo.ycbcrModel = formatProperties.suggestedYcbcrModel;
+        conversionInfo.ycbcrRange = formatProperties.suggestedYcbcrRange;
+        conversionInfo.components = formatProperties.samplerYcbcrConversionComponents;
+        conversionInfo.xChromaOffset = formatProperties.suggestedXChromaOffset;
+        conversionInfo.yChromaOffset = formatProperties.suggestedYChromaOffset;
+        conversionInfo.chromaFilter = filter;
+        result = vkCreateSamplerYcbcrConversion(
+            _gpuDevice->vkDevice, &conversionInfo, nullptr, &pipeline->conversion);
+        if (result != VK_SUCCESS) {
+            CC_LOG_WARNING("[NativeVideoGPU] cached YCbCr conversion failed result=%d", result);
+            return false;
+        }
+
+        VkSamplerYcbcrConversionInfo conversionBinding{
+            VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_INFO};
+        conversionBinding.conversion = pipeline->conversion;
+        VkSamplerCreateInfo samplerInfo{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+        samplerInfo.pNext = &conversionBinding;
+        samplerInfo.magFilter = filter;
+        samplerInfo.minFilter = filter;
+        samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+        samplerInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        samplerInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        samplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        samplerInfo.maxLod = 0.0F;
+        result = vkCreateSampler(
+            _gpuDevice->vkDevice, &samplerInfo, nullptr, &pipeline->sampler);
+        if (result != VK_SUCCESS) {
+            CC_LOG_WARNING("[NativeVideoGPU] cached sampler failed result=%d", result);
+            return false;
+        }
+
+        VkDescriptorSetLayoutBinding descriptorBinding{};
+        descriptorBinding.binding = 0;
+        descriptorBinding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        descriptorBinding.descriptorCount = 1;
+        descriptorBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        descriptorBinding.pImmutableSamplers = &pipeline->sampler;
+        VkDescriptorSetLayoutCreateInfo descriptorLayoutInfo{
+            VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+        descriptorLayoutInfo.bindingCount = 1;
+        descriptorLayoutInfo.pBindings = &descriptorBinding;
+        result = vkCreateDescriptorSetLayout(
+            _gpuDevice->vkDevice, &descriptorLayoutInfo, nullptr,
+            &pipeline->descriptorSetLayout);
+        if (result != VK_SUCCESS) {
+            CC_LOG_WARNING("[NativeVideoGPU] cached descriptor layout failed result=%d", result);
+            return false;
+        }
+
+        VkPipelineLayoutCreateInfo pipelineLayoutInfo{
+            VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+        pipelineLayoutInfo.setLayoutCount = 1;
+        pipelineLayoutInfo.pSetLayouts = &pipeline->descriptorSetLayout;
+        const VkPushConstantRange cropPushConstantRange{
+            VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(NativeVideoCropPushConstants)};
+        pipelineLayoutInfo.pushConstantRangeCount = 1;
+        pipelineLayoutInfo.pPushConstantRanges = &cropPushConstantRange;
+        result = vkCreatePipelineLayout(
+            _gpuDevice->vkDevice, &pipelineLayoutInfo, nullptr, &pipeline->pipelineLayout);
+        if (result != VK_SUCCESS) {
+            CC_LOG_WARNING("[NativeVideoGPU] cached pipeline layout failed result=%d", result);
+            return false;
+        }
+
+        VkAttachmentDescription colorAttachment{};
+        colorAttachment.format = pipeline->targetFormat;
+        colorAttachment.samples = VK_SAMPLE_COUNT_1_BIT;
+        colorAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        colorAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        colorAttachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        colorAttachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        colorAttachment.initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        colorAttachment.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        VkAttachmentReference colorReference{};
+        colorReference.attachment = 0;
+        colorReference.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        VkSubpassDescription subpass{};
+        subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+        subpass.colorAttachmentCount = 1;
+        subpass.pColorAttachments = &colorReference;
+        VkRenderPassCreateInfo renderPassInfo{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
+        renderPassInfo.attachmentCount = 1;
+        renderPassInfo.pAttachments = &colorAttachment;
+        renderPassInfo.subpassCount = 1;
+        renderPassInfo.pSubpasses = &subpass;
+        result = vkCreateRenderPass(
+            _gpuDevice->vkDevice, &renderPassInfo, nullptr, &pipeline->renderPass);
+        if (result != VK_SUCCESS) {
+            CC_LOG_WARNING("[NativeVideoGPU] cached render pass failed result=%d", result);
+            return false;
+        }
+
+        auto createShader = [&](const uint32_t *code, size_t codeSize, VkShaderModule *module) {
+            VkShaderModuleCreateInfo shaderInfo{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+            shaderInfo.codeSize = codeSize;
+            shaderInfo.pCode = code;
+            return vkCreateShaderModule(_gpuDevice->vkDevice, &shaderInfo, nullptr, module);
+        };
+        result = createShader(NATIVE_VIDEO_BLIT_VERTEX_SHADER,
+                              sizeof(NATIVE_VIDEO_BLIT_VERTEX_SHADER),
+                              &pipeline->vertexShader);
+        if (result == VK_SUCCESS) {
+            result = createShader(NATIVE_VIDEO_BLIT_FRAGMENT_SHADER,
+                                  sizeof(NATIVE_VIDEO_BLIT_FRAGMENT_SHADER),
+                                  &pipeline->fragmentShader);
+        }
+        if (result != VK_SUCCESS) {
+            CC_LOG_WARNING("[NativeVideoGPU] cached shader module failed result=%d", result);
+            return false;
+        }
+
+        VkPipelineShaderStageCreateInfo shaderStages[2]{};
+        shaderStages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        shaderStages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+        shaderStages[0].module = pipeline->vertexShader;
+        shaderStages[0].pName = "main";
+        shaderStages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        shaderStages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+        shaderStages[1].module = pipeline->fragmentShader;
+        shaderStages[1].pName = "main";
+        VkPipelineVertexInputStateCreateInfo vertexInput{
+            VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+        VkPipelineInputAssemblyStateCreateInfo inputAssembly{
+            VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
+        inputAssembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+        VkPipelineViewportStateCreateInfo viewportState{
+            VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
+        viewportState.viewportCount = 1;
+        viewportState.scissorCount = 1;
+        VkPipelineRasterizationStateCreateInfo rasterization{
+            VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
+        rasterization.polygonMode = VK_POLYGON_MODE_FILL;
+        rasterization.cullMode = VK_CULL_MODE_NONE;
+        rasterization.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+        rasterization.lineWidth = 1.0F;
+        VkPipelineMultisampleStateCreateInfo multisample{
+            VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
+        multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+        VkPipelineColorBlendAttachmentState blendAttachment{};
+        blendAttachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT
+            | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+        VkPipelineColorBlendStateCreateInfo colorBlend{
+            VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
+        colorBlend.attachmentCount = 1;
+        colorBlend.pAttachments = &blendAttachment;
+        const VkDynamicState dynamicStates[]{VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+        VkPipelineDynamicStateCreateInfo dynamicState{
+            VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
+        dynamicState.dynamicStateCount = 2;
+        dynamicState.pDynamicStates = dynamicStates;
+        VkGraphicsPipelineCreateInfo pipelineInfo{
+            VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+        pipelineInfo.stageCount = 2;
+        pipelineInfo.pStages = shaderStages;
+        pipelineInfo.pVertexInputState = &vertexInput;
+        pipelineInfo.pInputAssemblyState = &inputAssembly;
+        pipelineInfo.pViewportState = &viewportState;
+        pipelineInfo.pRasterizationState = &rasterization;
+        pipelineInfo.pMultisampleState = &multisample;
+        pipelineInfo.pColorBlendState = &colorBlend;
+        pipelineInfo.pDynamicState = &dynamicState;
+        pipelineInfo.layout = pipeline->pipelineLayout;
+        pipelineInfo.renderPass = pipeline->renderPass;
+        result = vkCreateGraphicsPipelines(
+            _gpuDevice->vkDevice, _pipelineCache->getHandle(), 1, &pipelineInfo,
+            nullptr, &pipeline->pipeline);
+        if (result != VK_SUCCESS) {
+            CC_LOG_WARNING("[NativeVideoGPU] cached graphics pipeline failed result=%d", result);
+            return false;
+        }
+        _nativeVideoVulkanState->pipelines.push_back(pipeline);
+        CC_LOG_INFO("[NativeVideoGPU] cached blit pipeline targetFormat=%d sourceFormat=%d externalFormat=%llu",
+                    pipeline->targetFormat, pipeline->sourceFormat,
+                    static_cast<unsigned long long>(pipeline->externalFormat));
+    }
+
+    std::shared_ptr<NativeVideoImportResource> imported;
+    for (const auto &candidate : _nativeVideoVulkanState->imports) {
+        if (candidate->hardwareBuffer == hardwareBuffer && candidate->pipeline == pipeline) {
+            imported = candidate;
+            break;
+        }
+    }
+    const bool importCacheHit = static_cast<bool>(imported);
+    if (importCacheHit) {
+        ++_nativeVideoVulkanState->importCacheHits;
+        CC_LOG_INFO("[NativeVideoGPU] imported AHardwareBuffer cache hit buffer=%p hits=%llu misses=%llu",
+                    static_cast<void *>(hardwareBuffer),
+                    static_cast<unsigned long long>(_nativeVideoVulkanState->importCacheHits),
+                    static_cast<unsigned long long>(_nativeVideoVulkanState->importCacheMisses));
+    } else {
+        ++_nativeVideoVulkanState->importCacheMisses;
+    }
+
+    if (!imported) {
+        imported = std::make_shared<NativeVideoImportResource>();
+        imported->device = _gpuDevice->vkDevice;
+        imported->pipeline = pipeline;
+        AHardwareBuffer_acquire(hardwareBuffer);
+        imported->hardwareBuffer = hardwareBuffer;
+
+        VkExternalFormatANDROID imageExternalFormat{VK_STRUCTURE_TYPE_EXTERNAL_FORMAT_ANDROID};
+        imageExternalFormat.externalFormat = formatProperties.externalFormat;
+        VkExternalMemoryImageCreateInfo externalMemoryInfo{
+            VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO};
+        externalMemoryInfo.handleTypes =
+            VK_EXTERNAL_MEMORY_HANDLE_TYPE_ANDROID_HARDWARE_BUFFER_BIT_ANDROID;
+        if (formatProperties.format == VK_FORMAT_UNDEFINED) {
+            externalMemoryInfo.pNext = &imageExternalFormat;
+        }
+        VkImageCreateInfo imageInfo{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+        imageInfo.pNext = &externalMemoryInfo;
+        imageInfo.imageType = VK_IMAGE_TYPE_2D;
+        imageInfo.format = formatProperties.format;
+        imageInfo.extent = {desc.width, desc.height, 1};
+        imageInfo.mipLevels = 1;
+        imageInfo.arrayLayers = 1;
+        imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+        imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+        imageInfo.usage = VK_IMAGE_USAGE_SAMPLED_BIT;
+        imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        result = vkCreateImage(_gpuDevice->vkDevice, &imageInfo, nullptr, &imported->image);
+        if (result != VK_SUCCESS) {
+            CC_LOG_WARNING("[NativeVideoGPU] cached import image failed result=%d", result);
+            return false;
+        }
+
+        VkImportAndroidHardwareBufferInfoANDROID importInfo{
+            VK_STRUCTURE_TYPE_IMPORT_ANDROID_HARDWARE_BUFFER_INFO_ANDROID};
+        importInfo.buffer = hardwareBuffer;
+        VkMemoryDedicatedAllocateInfo dedicatedInfo{VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO};
+        dedicatedInfo.pNext = &importInfo;
+        dedicatedInfo.image = imported->image;
+        VkMemoryAllocateInfo allocationInfo{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+        allocationInfo.pNext = &dedicatedInfo;
+        allocationInfo.allocationSize = properties.allocationSize;
+        allocationInfo.memoryTypeIndex = memoryTypeIndex;
+        result = vkAllocateMemory(_gpuDevice->vkDevice, &allocationInfo, nullptr, &imported->memory);
+        if (result == VK_SUCCESS) {
+            result = vkBindImageMemory(_gpuDevice->vkDevice, imported->image, imported->memory, 0);
+        }
+        if (result != VK_SUCCESS) {
+            CC_LOG_WARNING("[NativeVideoGPU] cached import memory failed result=%d", result);
+            return false;
+        }
+
+        VkSamplerYcbcrConversionInfo conversionBinding{
+            VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_INFO};
+        conversionBinding.conversion = pipeline->conversion;
+        VkImageViewCreateInfo viewInfo{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        viewInfo.pNext = &conversionBinding;
+        viewInfo.image = imported->image;
+        viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        viewInfo.format = formatProperties.format;
+        viewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        viewInfo.subresourceRange.levelCount = 1;
+        viewInfo.subresourceRange.layerCount = 1;
+        result = vkCreateImageView(
+            _gpuDevice->vkDevice, &viewInfo, nullptr, &imported->imageView);
+        if (result != VK_SUCCESS) {
+            CC_LOG_WARNING("[NativeVideoGPU] cached import image view failed result=%d", result);
+            return false;
+        }
+
+        VkDescriptorPoolSize poolSize{};
+        poolSize.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        poolSize.descriptorCount = 1;
+        VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+        poolInfo.maxSets = 1;
+        poolInfo.poolSizeCount = 1;
+        poolInfo.pPoolSizes = &poolSize;
+        result = vkCreateDescriptorPool(
+            _gpuDevice->vkDevice, &poolInfo, nullptr, &imported->descriptorPool);
+        if (result != VK_SUCCESS) {
+            CC_LOG_WARNING("[NativeVideoGPU] import descriptor pool failed result=%d", result);
+            return false;
+        }
+        VkDescriptorSetAllocateInfo descriptorAllocateInfo{
+            VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        descriptorAllocateInfo.descriptorPool = imported->descriptorPool;
+        descriptorAllocateInfo.descriptorSetCount = 1;
+        descriptorAllocateInfo.pSetLayouts = &pipeline->descriptorSetLayout;
+        result = vkAllocateDescriptorSets(
+            _gpuDevice->vkDevice, &descriptorAllocateInfo, &imported->descriptorSet);
+        if (result != VK_SUCCESS) {
+            CC_LOG_WARNING("[NativeVideoGPU] import descriptor allocation failed result=%d", result);
+            return false;
+        }
+        VkDescriptorImageInfo descriptorImage{};
+        descriptorImage.sampler = pipeline->sampler;
+        descriptorImage.imageView = imported->imageView;
+        descriptorImage.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        VkWriteDescriptorSet descriptorWrite{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        descriptorWrite.dstSet = imported->descriptorSet;
+        descriptorWrite.dstBinding = 0;
+        descriptorWrite.descriptorCount = 1;
+        descriptorWrite.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        descriptorWrite.pImageInfo = &descriptorImage;
+        vkUpdateDescriptorSets(_gpuDevice->vkDevice, 1, &descriptorWrite, 0, nullptr);
+
+        // Vendor MediaCodec implementations may allocate a larger native
+        // window pool than AImageReader::maxImages. Keep every idle import
+        // for the observed 25-buffer Huawei pool so a reused AHardwareBuffer
+        // does not trigger a per-frame Vulkan import rebuild.
+        constexpr size_t MAX_IMPORTED_VIDEO_BUFFERS = 32;
+        if (_nativeVideoVulkanState->imports.size() < MAX_IMPORTED_VIDEO_BUFFERS) {
+            _nativeVideoVulkanState->imports.push_back(imported);
+        } else {
+            for (auto it = _nativeVideoVulkanState->imports.begin();
+                it != _nativeVideoVulkanState->imports.end(); ++it) {
+                if (it->use_count() == 1) {
+                    *it = imported;
+                    break;
+                }
+            }
+        }
+        CC_LOG_INFO("[NativeVideoGPU] imported AHardwareBuffer cache miss buffer=%p size=%zu hits=%llu misses=%llu",
+                    static_cast<void *>(hardwareBuffer),
+                    _nativeVideoVulkanState->imports.size(),
+                    static_cast<unsigned long long>(_nativeVideoVulkanState->importCacheHits),
+                    static_cast<unsigned long long>(_nativeVideoVulkanState->importCacheMisses));
+    }
+
+    std::shared_ptr<NativeVideoTargetResource> targetResource;
+    bool targetCacheHit = false;
+    for (const auto &candidate : _nativeVideoVulkanState->targets) {
+        if (candidate->pipeline == pipeline
+            && candidate->targetImage == targetTexture->vkImage
+            && candidate->targetImageView == targetView->vkImageView
+            && candidate->width == targetTexture->width
+            && candidate->height == targetTexture->height) {
+            targetResource = candidate;
+            targetCacheHit = true;
+            break;
+        }
+    }
+    if (targetCacheHit) {
+        ++_nativeVideoVulkanState->targetCacheHits;
+    } else {
+        ++_nativeVideoVulkanState->targetCacheMisses;
+    }
+
+    if (!targetResource) {
+        targetResource = std::make_shared<NativeVideoTargetResource>();
+        targetResource->device = _gpuDevice->vkDevice;
+        targetResource->pipeline = pipeline;
+        targetResource->targetImage = targetTexture->vkImage;
+        targetResource->targetImageView = targetView->vkImageView;
+        targetResource->width = targetTexture->width;
+        targetResource->height = targetTexture->height;
+        VkImageView targetImageView = targetView->vkImageView;
+        VkFramebufferCreateInfo framebufferInfo{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+        framebufferInfo.renderPass = pipeline->renderPass;
+        framebufferInfo.attachmentCount = 1;
+        framebufferInfo.pAttachments = &targetImageView;
+        framebufferInfo.width = targetTexture->width;
+        framebufferInfo.height = targetTexture->height;
+        framebufferInfo.layers = 1;
+        result = vkCreateFramebuffer(
+            _gpuDevice->vkDevice, &framebufferInfo, nullptr, &targetResource->framebuffer);
+        if (result != VK_SUCCESS) {
+            CC_LOG_WARNING("[NativeVideoGPU] import framebuffer failed result=%d", result);
+            return false;
+        }
+
+        constexpr size_t MAX_VIDEO_TARGETS = 8;
+        if (_nativeVideoVulkanState->targets.size() < MAX_VIDEO_TARGETS) {
+            _nativeVideoVulkanState->targets.push_back(targetResource);
+        } else {
+            for (auto it = _nativeVideoVulkanState->targets.begin();
+                 it != _nativeVideoVulkanState->targets.end(); ++it) {
+                if (it->use_count() == 1) {
+                    *it = targetResource;
+                    break;
+                }
+            }
+        }
+    }
+    auto inFlight = std::make_unique<NativeVideoInFlightResource>();
+    inFlight->imported = imported;
+    inFlight->target = targetResource;
+    const bool asynchronous = static_cast<bool>(lifetime);
+    inFlight->lifetime = std::move(lifetime);
+
+    const uint32_t backBufferIndex = _gpuDevice->curBackBufferIndex;
+    if (backBufferIndex >= _nativeVideoVulkanState->inFlight.size()) {
+        _nativeVideoVulkanState->inFlight.resize(_gpuDevice->backBufferCount);
+    }
+    const VkFramebuffer framebuffer = targetResource->framebuffer;
+    const VkDescriptorSet descriptorSet = imported->descriptorSet;
+    const NativeVideoCropPushConstants cropPushConstants{
+        static_cast<float>(frame.visibleRect.x) / frame.allocationWidth,
+        static_cast<float>(frame.visibleRect.y) / frame.allocationHeight,
+        static_cast<float>(frame.visibleRect.width) / frame.allocationWidth,
+        static_cast<float>(frame.visibleRect.height) / frame.allocationHeight,
+    };
+    gpuTransportHub()->checkIn(
+        [&](CCVKGPUCommandBuffer *gpuCommandBuffer) {
+            VkImageMemoryBarrier sourceBarrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+            sourceBarrier.srcAccessMask = 0;
+            sourceBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+            sourceBarrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+            sourceBarrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            sourceBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            sourceBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            sourceBarrier.image = imported->image;
+            sourceBarrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+            sourceBarrier.subresourceRange.levelCount = 1;
+            sourceBarrier.subresourceRange.layerCount = 1;
+            vkCmdPipelineBarrier(
+                gpuCommandBuffer->vkCommandBuffer,
+                VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                0, 0, nullptr, 0, nullptr, 1, &sourceBarrier);
+
+            ThsvsImageBarrier targetBarrier{};
+            targetBarrier.image = targetTexture->vkImage;
+            targetBarrier.discardContents = true;
+            targetBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            targetBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            targetBarrier.subresourceRange.aspectMask = targetTexture->aspectMask;
+            targetBarrier.subresourceRange.levelCount = VK_REMAINING_MIP_LEVELS;
+            targetBarrier.subresourceRange.layerCount = VK_REMAINING_ARRAY_LAYERS;
+            targetBarrier.prevAccessCount = utils::toUint(targetTexture->currentAccessTypes.size());
+            targetBarrier.pPrevAccesses = targetTexture->currentAccessTypes.data();
+            targetBarrier.nextAccessCount = 1;
+            targetBarrier.pNextAccesses = getAccessType(AccessFlagBit::COLOR_ATTACHMENT_WRITE);
+            cmdFuncCCVKImageMemoryBarrier(gpuCommandBuffer, targetBarrier);
+
+            VkRenderPassBeginInfo beginInfo{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+            beginInfo.renderPass = pipeline->renderPass;
+            beginInfo.framebuffer = framebuffer;
+            beginInfo.renderArea.extent = {targetTexture->width, targetTexture->height};
+            vkCmdBeginRenderPass(
+                gpuCommandBuffer->vkCommandBuffer, &beginInfo, VK_SUBPASS_CONTENTS_INLINE);
+            const VkViewport viewport{
+                0.0F, 0.0F, static_cast<float>(targetTexture->width),
+                static_cast<float>(targetTexture->height), 0.0F, 1.0F};
+            const VkRect2D scissor{{0, 0}, {targetTexture->width, targetTexture->height}};
+            vkCmdSetViewport(gpuCommandBuffer->vkCommandBuffer, 0, 1, &viewport);
+            vkCmdSetScissor(gpuCommandBuffer->vkCommandBuffer, 0, 1, &scissor);
+            vkCmdBindPipeline(
+                gpuCommandBuffer->vkCommandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                pipeline->pipeline);
+            vkCmdBindDescriptorSets(
+                gpuCommandBuffer->vkCommandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                pipeline->pipelineLayout, 0, 1, &descriptorSet, 0, nullptr);
+            vkCmdPushConstants(
+                gpuCommandBuffer->vkCommandBuffer, pipeline->pipelineLayout,
+                VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(cropPushConstants),
+                &cropPushConstants);
+            vkCmdDraw(gpuCommandBuffer->vkCommandBuffer, 3, 1, 0, 0);
+            vkCmdEndRenderPass(gpuCommandBuffer->vkCommandBuffer);
+        },
+        !asynchronous);
+    targetTexture->currentAccessTypes.assign({THSVS_ACCESS_COLOR_ATTACHMENT_WRITE});
+    targetTexture->transferAccess = THSVS_ACCESS_COLOR_ATTACHMENT_WRITE;
+    gpuBarrierManager()->checkIn(targetTexture);
+    if (asynchronous) {
+        _nativeVideoVulkanState->inFlight[backBufferIndex].push_back(std::move(inFlight));
+        size_t inFlightCount = 0;
+        for (const auto &bucket : _nativeVideoVulkanState->inFlight) {
+            inFlightCount += bucket.size();
+        }
+        CC_LOG_INFO("[NativeVideoGPU] in-flight action=push backBuffer=%u bucketCount=%zu total=%zu",
+                    backBufferIndex,
+                    _nativeVideoVulkanState->inFlight[backBufferIndex].size(), inFlightCount);
+    }
+    if (!targetCacheHit) {
+        CC_LOG_INFO("[NativeVideoGPU] target framebuffer cache miss size=%zu hits=%llu misses=%llu",
+                    _nativeVideoVulkanState->targets.size(),
+                    static_cast<unsigned long long>(_nativeVideoVulkanState->targetCacheHits),
+                    static_cast<unsigned long long>(_nativeVideoVulkanState->targetCacheMisses));
+    }
+    return true;
+}
+
+bool CCVKDevice::processAndroidHardwareBufferLegacy(const ExternalVideoFrame &frame, Texture *target,
+                                                    std::shared_ptr<const void> lifetime) {
+    if (!frame.isValid()
+        || !checkExtension(VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME)
+        || vkGetAndroidHardwareBufferPropertiesANDROID == nullptr) {
+        CC_LOG_WARNING("[NativeVideoGPU] AHardwareBuffer import unavailable");
+        return false;
+    }
+
+    CCVKGPUTexture *targetTexture = nullptr;
+    CCVKGPUTextureView *targetView = nullptr;
+    VkFormat targetFormat = VK_FORMAT_UNDEFINED;
+    if (target != nullptr) {
+        auto *vkTarget = static_cast<CCVKTexture *>(target);
+        targetTexture = vkTarget->gpuTexture();
+        targetView = vkTarget->gpuTextureView();
+        if (targetTexture == nullptr || targetView == nullptr
+            || targetTexture->vkImage == VK_NULL_HANDLE
+            || targetView->vkImageView == VK_NULL_HANDLE
+            || target->getFormat() != Format::RGBA8
+            || !hasFlag(target->getInfo().usage, TextureUsageBit::COLOR_ATTACHMENT)) {
+            CC_LOG_WARNING("[NativeVideoGPU] target RenderTexture is not an RGBA8 color attachment");
+            return false;
+        }
+        targetFormat = mapVkFormat(target->getFormat(), _gpuDevice.get());
+    }
+
+    auto *hardwareBuffer = static_cast<AHardwareBuffer *>(frame.source);
+    AHardwareBuffer_Desc desc{};
+    AHardwareBuffer_describe(hardwareBuffer, &desc);
+    if (desc.width == 0 || desc.height == 0
+        || desc.width != frame.allocationWidth || desc.height != frame.allocationHeight
+        || (targetTexture != nullptr
+            && (targetTexture->width != frame.visibleRect.width
+                || targetTexture->height != frame.visibleRect.height))
+        || (desc.usage & AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE) == 0) {
+        CC_LOG_WARNING("[NativeVideoGPU] AHardwareBuffer import rejected size=%ux%u usage=%llu",
+                       desc.width, desc.height, static_cast<unsigned long long>(desc.usage));
+        return false;
+    }
+
+    VkAndroidHardwareBufferFormatPropertiesANDROID formatProperties{
+        VK_STRUCTURE_TYPE_ANDROID_HARDWARE_BUFFER_FORMAT_PROPERTIES_ANDROID};
+    VkAndroidHardwareBufferPropertiesANDROID properties{
+        VK_STRUCTURE_TYPE_ANDROID_HARDWARE_BUFFER_PROPERTIES_ANDROID};
+    properties.pNext = &formatProperties;
+    VkResult result = vkGetAndroidHardwareBufferPropertiesANDROID(
+        _gpuDevice->vkDevice, hardwareBuffer, &properties);
+    if (result != VK_SUCCESS || properties.allocationSize == 0 || properties.memoryTypeBits == 0
+        || (formatProperties.format == VK_FORMAT_UNDEFINED && formatProperties.externalFormat == 0)) {
+        CC_LOG_WARNING("[NativeVideoGPU] AHardwareBuffer properties failed result=%d allocation=%llu memoryTypes=%u format=%d externalFormat=%llu",
+                       result, static_cast<unsigned long long>(properties.allocationSize),
+                       properties.memoryTypeBits, formatProperties.format,
+                       static_cast<unsigned long long>(formatProperties.externalFormat));
+        return false;
+    }
+
+    uint32_t memoryTypeIndex = 0;
+    while (memoryTypeIndex < VK_MAX_MEMORY_TYPES
+           && (properties.memoryTypeBits & (1U << memoryTypeIndex)) == 0) {
+        ++memoryTypeIndex;
+    }
+    if (memoryTypeIndex == VK_MAX_MEMORY_TYPES) {
+        CC_LOG_WARNING("[NativeVideoGPU] AHardwareBuffer has no importable memory type");
+        return false;
+    }
+
+    VkExternalFormatANDROID imageExternalFormat{VK_STRUCTURE_TYPE_EXTERNAL_FORMAT_ANDROID};
+    imageExternalFormat.externalFormat = formatProperties.externalFormat;
+    VkExternalMemoryImageCreateInfo externalMemoryInfo{
+        VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO};
+    externalMemoryInfo.handleTypes =
+        VK_EXTERNAL_MEMORY_HANDLE_TYPE_ANDROID_HARDWARE_BUFFER_BIT_ANDROID;
+    if (formatProperties.format == VK_FORMAT_UNDEFINED) {
+        externalMemoryInfo.pNext = &imageExternalFormat;
+    }
+
+    VkImageCreateInfo imageInfo{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    imageInfo.pNext = &externalMemoryInfo;
+    imageInfo.imageType = VK_IMAGE_TYPE_2D;
+    imageInfo.format = formatProperties.format;
+    imageInfo.extent = {desc.width, desc.height, 1};
+    imageInfo.mipLevels = 1;
+    imageInfo.arrayLayers = 1;
+    imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+    imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+    imageInfo.usage = VK_IMAGE_USAGE_SAMPLED_BIT;
+    imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+    VkImage image = VK_NULL_HANDLE;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    VkSamplerYcbcrConversion conversion = VK_NULL_HANDLE;
+    VkImageView imageView = VK_NULL_HANDLE;
+    VkSampler sampler = VK_NULL_HANDLE;
+    VkDescriptorSetLayout descriptorSetLayout = VK_NULL_HANDLE;
+    VkDescriptorPool descriptorPool = VK_NULL_HANDLE;
+    VkPipelineLayout pipelineLayout = VK_NULL_HANDLE;
+    VkRenderPass renderPass = VK_NULL_HANDLE;
+    VkFramebuffer framebuffer = VK_NULL_HANDLE;
+    VkShaderModule vertexShader = VK_NULL_HANDLE;
+    VkShaderModule fragmentShader = VK_NULL_HANDLE;
+    VkPipeline pipeline = VK_NULL_HANDLE;
+
+    auto cleanup = [&]() {
+        if (pipeline != VK_NULL_HANDLE) vkDestroyPipeline(_gpuDevice->vkDevice, pipeline, nullptr);
+        if (vertexShader != VK_NULL_HANDLE) vkDestroyShaderModule(_gpuDevice->vkDevice, vertexShader, nullptr);
+        if (fragmentShader != VK_NULL_HANDLE) vkDestroyShaderModule(_gpuDevice->vkDevice, fragmentShader, nullptr);
+        if (framebuffer != VK_NULL_HANDLE) vkDestroyFramebuffer(_gpuDevice->vkDevice, framebuffer, nullptr);
+        if (renderPass != VK_NULL_HANDLE) vkDestroyRenderPass(_gpuDevice->vkDevice, renderPass, nullptr);
+        if (pipelineLayout != VK_NULL_HANDLE) vkDestroyPipelineLayout(_gpuDevice->vkDevice, pipelineLayout, nullptr);
+        if (descriptorPool != VK_NULL_HANDLE) vkDestroyDescriptorPool(_gpuDevice->vkDevice, descriptorPool, nullptr);
+        if (descriptorSetLayout != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(_gpuDevice->vkDevice, descriptorSetLayout, nullptr);
+        if (sampler != VK_NULL_HANDLE) vkDestroySampler(_gpuDevice->vkDevice, sampler, nullptr);
+        if (imageView != VK_NULL_HANDLE) vkDestroyImageView(_gpuDevice->vkDevice, imageView, nullptr);
+        if (conversion != VK_NULL_HANDLE) vkDestroySamplerYcbcrConversion(_gpuDevice->vkDevice, conversion, nullptr);
+        if (image != VK_NULL_HANDLE) vkDestroyImage(_gpuDevice->vkDevice, image, nullptr);
+        if (memory != VK_NULL_HANDLE) vkFreeMemory(_gpuDevice->vkDevice, memory, nullptr);
+    };
+
+    result = vkCreateImage(_gpuDevice->vkDevice, &imageInfo, nullptr, &image);
+    if (result != VK_SUCCESS) {
+        CC_LOG_WARNING("[NativeVideoGPU] AHardwareBuffer vkCreateImage failed result=%d", result);
+        cleanup();
+        return false;
+    }
+
+    VkImportAndroidHardwareBufferInfoANDROID importInfo{
+        VK_STRUCTURE_TYPE_IMPORT_ANDROID_HARDWARE_BUFFER_INFO_ANDROID};
+    importInfo.buffer = hardwareBuffer;
+    VkMemoryDedicatedAllocateInfo dedicatedInfo{VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO};
+    dedicatedInfo.pNext = &importInfo;
+    dedicatedInfo.image = image;
+    VkMemoryAllocateInfo allocationInfo{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    allocationInfo.pNext = &dedicatedInfo;
+    allocationInfo.allocationSize = properties.allocationSize;
+    allocationInfo.memoryTypeIndex = memoryTypeIndex;
+    result = vkAllocateMemory(_gpuDevice->vkDevice, &allocationInfo, nullptr, &memory);
+    if (result == VK_SUCCESS) {
+        result = vkBindImageMemory(_gpuDevice->vkDevice, image, memory, 0);
+    }
+    if (result != VK_SUCCESS) {
+        CC_LOG_WARNING("[NativeVideoGPU] AHardwareBuffer memory import failed result=%d", result);
+        cleanup();
+        return false;
+    }
+
+    VkExternalFormatANDROID conversionExternalFormat{VK_STRUCTURE_TYPE_EXTERNAL_FORMAT_ANDROID};
+    conversionExternalFormat.externalFormat = formatProperties.externalFormat;
+    const bool supportsLinearFilter =
+        (formatProperties.formatFeatures
+         & VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_LINEAR_FILTER_BIT) != 0;
+    const VkFilter filter = supportsLinearFilter ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+    VkSamplerYcbcrConversionCreateInfo conversionInfo{
+        VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_CREATE_INFO};
+    if (formatProperties.format == VK_FORMAT_UNDEFINED) {
+        conversionInfo.pNext = &conversionExternalFormat;
+    }
+    conversionInfo.format = formatProperties.format;
+    conversionInfo.ycbcrModel = formatProperties.suggestedYcbcrModel;
+    conversionInfo.ycbcrRange = formatProperties.suggestedYcbcrRange;
+    conversionInfo.components = formatProperties.samplerYcbcrConversionComponents;
+    conversionInfo.xChromaOffset = formatProperties.suggestedXChromaOffset;
+    conversionInfo.yChromaOffset = formatProperties.suggestedYChromaOffset;
+    conversionInfo.chromaFilter = filter;
+    result = vkCreateSamplerYcbcrConversion(
+        _gpuDevice->vkDevice, &conversionInfo, nullptr, &conversion);
+    if (result != VK_SUCCESS) {
+        CC_LOG_WARNING("[NativeVideoGPU] AHardwareBuffer YCbCr conversion failed result=%d", result);
+        cleanup();
+        return false;
+    }
+
+    VkSamplerYcbcrConversionInfo conversionBinding{
+        VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_INFO};
+    conversionBinding.conversion = conversion;
+    VkImageViewCreateInfo viewInfo{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    viewInfo.pNext = &conversionBinding;
+    viewInfo.image = image;
+    viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    viewInfo.format = formatProperties.format;
+    viewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    viewInfo.subresourceRange.levelCount = 1;
+    viewInfo.subresourceRange.layerCount = 1;
+    result = vkCreateImageView(_gpuDevice->vkDevice, &viewInfo, nullptr, &imageView);
+    if (result != VK_SUCCESS) {
+        CC_LOG_WARNING("[NativeVideoGPU] AHardwareBuffer image view failed result=%d", result);
+        cleanup();
+        return false;
+    }
+
+    VkSamplerCreateInfo samplerInfo{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+    samplerInfo.pNext = &conversionBinding;
+    samplerInfo.magFilter = filter;
+    samplerInfo.minFilter = filter;
+    samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    samplerInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    samplerInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    samplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    samplerInfo.maxLod = 0.0F;
+    result = vkCreateSampler(_gpuDevice->vkDevice, &samplerInfo, nullptr, &sampler);
+    if (result != VK_SUCCESS) {
+        CC_LOG_WARNING("[NativeVideoGPU] AHardwareBuffer sampler failed result=%d", result);
+        cleanup();
+        return false;
+    }
+
+    if (targetTexture != nullptr) {
+        VkDescriptorSetLayoutBinding descriptorBinding{};
+        descriptorBinding.binding = 0;
+        descriptorBinding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        descriptorBinding.descriptorCount = 1;
+        descriptorBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        descriptorBinding.pImmutableSamplers = &sampler;
+        VkDescriptorSetLayoutCreateInfo descriptorLayoutInfo{
+            VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+        descriptorLayoutInfo.bindingCount = 1;
+        descriptorLayoutInfo.pBindings = &descriptorBinding;
+        result = vkCreateDescriptorSetLayout(
+            _gpuDevice->vkDevice, &descriptorLayoutInfo, nullptr, &descriptorSetLayout);
+        if (result != VK_SUCCESS) {
+            CC_LOG_WARNING("[NativeVideoGPU] descriptor layout failed result=%d", result);
+            cleanup();
+            return false;
+        }
+
+        VkPipelineLayoutCreateInfo pipelineLayoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+        pipelineLayoutInfo.setLayoutCount = 1;
+        pipelineLayoutInfo.pSetLayouts = &descriptorSetLayout;
+        const VkPushConstantRange cropPushConstantRange{
+            VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(NativeVideoCropPushConstants)};
+        pipelineLayoutInfo.pushConstantRangeCount = 1;
+        pipelineLayoutInfo.pPushConstantRanges = &cropPushConstantRange;
+        result = vkCreatePipelineLayout(
+            _gpuDevice->vkDevice, &pipelineLayoutInfo, nullptr, &pipelineLayout);
+        if (result != VK_SUCCESS) {
+            CC_LOG_WARNING("[NativeVideoGPU] pipeline layout failed result=%d", result);
+            cleanup();
+            return false;
+        }
+
+        VkAttachmentDescription colorAttachment{};
+        colorAttachment.format = targetFormat;
+        colorAttachment.samples = VK_SAMPLE_COUNT_1_BIT;
+        colorAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        colorAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        colorAttachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        colorAttachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        colorAttachment.initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        colorAttachment.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        VkAttachmentReference colorReference{};
+        colorReference.attachment = 0;
+        colorReference.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        VkSubpassDescription subpass{};
+        subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+        subpass.colorAttachmentCount = 1;
+        subpass.pColorAttachments = &colorReference;
+        VkRenderPassCreateInfo renderPassInfo{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
+        renderPassInfo.attachmentCount = 1;
+        renderPassInfo.pAttachments = &colorAttachment;
+        renderPassInfo.subpassCount = 1;
+        renderPassInfo.pSubpasses = &subpass;
+        result = vkCreateRenderPass(_gpuDevice->vkDevice, &renderPassInfo, nullptr, &renderPass);
+        if (result != VK_SUCCESS) {
+            CC_LOG_WARNING("[NativeVideoGPU] render pass failed result=%d", result);
+            cleanup();
+            return false;
+        }
+
+        VkImageView targetImageView = targetView->vkImageView;
+        VkFramebufferCreateInfo framebufferInfo{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+        framebufferInfo.renderPass = renderPass;
+        framebufferInfo.attachmentCount = 1;
+        framebufferInfo.pAttachments = &targetImageView;
+        framebufferInfo.width = targetTexture->width;
+        framebufferInfo.height = targetTexture->height;
+        framebufferInfo.layers = 1;
+        result = vkCreateFramebuffer(_gpuDevice->vkDevice, &framebufferInfo, nullptr, &framebuffer);
+        if (result != VK_SUCCESS) {
+            CC_LOG_WARNING("[NativeVideoGPU] framebuffer failed result=%d", result);
+            cleanup();
+            return false;
+        }
+
+        auto createShader = [&](const uint32_t *code, size_t codeSize, VkShaderModule *module) {
+            VkShaderModuleCreateInfo shaderInfo{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+            shaderInfo.codeSize = codeSize;
+            shaderInfo.pCode = code;
+            return vkCreateShaderModule(_gpuDevice->vkDevice, &shaderInfo, nullptr, module);
+        };
+        result = createShader(NATIVE_VIDEO_BLIT_VERTEX_SHADER,
+                              sizeof(NATIVE_VIDEO_BLIT_VERTEX_SHADER), &vertexShader);
+        if (result == VK_SUCCESS) {
+            result = createShader(NATIVE_VIDEO_BLIT_FRAGMENT_SHADER,
+                                  sizeof(NATIVE_VIDEO_BLIT_FRAGMENT_SHADER), &fragmentShader);
+        }
+        if (result != VK_SUCCESS) {
+            CC_LOG_WARNING("[NativeVideoGPU] shader module failed result=%d", result);
+            cleanup();
+            return false;
+        }
+
+        VkPipelineShaderStageCreateInfo shaderStages[2]{};
+        shaderStages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        shaderStages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+        shaderStages[0].module = vertexShader;
+        shaderStages[0].pName = "main";
+        shaderStages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        shaderStages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+        shaderStages[1].module = fragmentShader;
+        shaderStages[1].pName = "main";
+        VkPipelineVertexInputStateCreateInfo vertexInput{
+            VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+        VkPipelineInputAssemblyStateCreateInfo inputAssembly{
+            VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
+        inputAssembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+        VkPipelineViewportStateCreateInfo viewportState{
+            VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
+        viewportState.viewportCount = 1;
+        viewportState.scissorCount = 1;
+        VkPipelineRasterizationStateCreateInfo rasterization{
+            VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
+        rasterization.polygonMode = VK_POLYGON_MODE_FILL;
+        rasterization.cullMode = VK_CULL_MODE_NONE;
+        rasterization.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+        rasterization.lineWidth = 1.0F;
+        VkPipelineMultisampleStateCreateInfo multisample{
+            VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
+        multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+        VkPipelineColorBlendAttachmentState blendAttachment{};
+        blendAttachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT
+            | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+        VkPipelineColorBlendStateCreateInfo colorBlend{
+            VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
+        colorBlend.attachmentCount = 1;
+        colorBlend.pAttachments = &blendAttachment;
+        const VkDynamicState dynamicStates[]{VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+        VkPipelineDynamicStateCreateInfo dynamicState{
+            VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
+        dynamicState.dynamicStateCount = 2;
+        dynamicState.pDynamicStates = dynamicStates;
+        VkGraphicsPipelineCreateInfo pipelineInfo{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+        pipelineInfo.stageCount = 2;
+        pipelineInfo.pStages = shaderStages;
+        pipelineInfo.pVertexInputState = &vertexInput;
+        pipelineInfo.pInputAssemblyState = &inputAssembly;
+        pipelineInfo.pViewportState = &viewportState;
+        pipelineInfo.pRasterizationState = &rasterization;
+        pipelineInfo.pMultisampleState = &multisample;
+        pipelineInfo.pColorBlendState = &colorBlend;
+        pipelineInfo.pDynamicState = &dynamicState;
+        pipelineInfo.layout = pipelineLayout;
+        pipelineInfo.renderPass = renderPass;
+        result = vkCreateGraphicsPipelines(
+            _gpuDevice->vkDevice, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline);
+        if (result != VK_SUCCESS) {
+            CC_LOG_WARNING("[NativeVideoGPU] graphics pipeline failed result=%d", result);
+            cleanup();
+            return false;
+        }
+
+        VkDescriptorPoolSize poolSize{};
+        poolSize.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        poolSize.descriptorCount = 1;
+        VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+        poolInfo.maxSets = 1;
+        poolInfo.poolSizeCount = 1;
+        poolInfo.pPoolSizes = &poolSize;
+        result = vkCreateDescriptorPool(_gpuDevice->vkDevice, &poolInfo, nullptr, &descriptorPool);
+        VkDescriptorSet descriptorSet = VK_NULL_HANDLE;
+        if (result == VK_SUCCESS) {
+            VkDescriptorSetAllocateInfo descriptorAllocateInfo{
+                VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+            descriptorAllocateInfo.descriptorPool = descriptorPool;
+            descriptorAllocateInfo.descriptorSetCount = 1;
+            descriptorAllocateInfo.pSetLayouts = &descriptorSetLayout;
+            result = vkAllocateDescriptorSets(
+                _gpuDevice->vkDevice, &descriptorAllocateInfo, &descriptorSet);
+        }
+        if (result != VK_SUCCESS) {
+            CC_LOG_WARNING("[NativeVideoGPU] descriptor allocation failed result=%d", result);
+            cleanup();
+            return false;
+        }
+        VkDescriptorImageInfo descriptorImage{};
+        descriptorImage.sampler = sampler;
+        descriptorImage.imageView = imageView;
+        descriptorImage.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        VkWriteDescriptorSet descriptorWrite{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        descriptorWrite.dstSet = descriptorSet;
+        descriptorWrite.dstBinding = 0;
+        descriptorWrite.descriptorCount = 1;
+        descriptorWrite.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        descriptorWrite.pImageInfo = &descriptorImage;
+        vkUpdateDescriptorSets(_gpuDevice->vkDevice, 1, &descriptorWrite, 0, nullptr);
+
+        waitAllFences();
+        gpuTransportHub()->checkIn(
+            [&](CCVKGPUCommandBuffer *gpuCommandBuffer) {
+                VkImageMemoryBarrier sourceBarrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+                sourceBarrier.srcAccessMask = 0;
+                sourceBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+                sourceBarrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+                sourceBarrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+                sourceBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                sourceBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                sourceBarrier.image = image;
+                sourceBarrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+                sourceBarrier.subresourceRange.levelCount = 1;
+                sourceBarrier.subresourceRange.layerCount = 1;
+                vkCmdPipelineBarrier(
+                    gpuCommandBuffer->vkCommandBuffer,
+                    VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                    0, 0, nullptr, 0, nullptr, 1, &sourceBarrier);
+
+                ThsvsImageBarrier targetBarrier{};
+                targetBarrier.image = targetTexture->vkImage;
+                targetBarrier.discardContents = true;
+                targetBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                targetBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                targetBarrier.subresourceRange.aspectMask = targetTexture->aspectMask;
+                targetBarrier.subresourceRange.levelCount = VK_REMAINING_MIP_LEVELS;
+                targetBarrier.subresourceRange.layerCount = VK_REMAINING_ARRAY_LAYERS;
+                targetBarrier.prevAccessCount = utils::toUint(targetTexture->currentAccessTypes.size());
+                targetBarrier.pPrevAccesses = targetTexture->currentAccessTypes.data();
+                targetBarrier.nextAccessCount = 1;
+                targetBarrier.pNextAccesses = getAccessType(AccessFlagBit::COLOR_ATTACHMENT_WRITE);
+                cmdFuncCCVKImageMemoryBarrier(gpuCommandBuffer, targetBarrier);
+
+                VkRenderPassBeginInfo beginInfo{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+                beginInfo.renderPass = renderPass;
+                beginInfo.framebuffer = framebuffer;
+                beginInfo.renderArea.extent = {targetTexture->width, targetTexture->height};
+                vkCmdBeginRenderPass(
+                    gpuCommandBuffer->vkCommandBuffer, &beginInfo, VK_SUBPASS_CONTENTS_INLINE);
+                const VkViewport viewport{
+                    0.0F, 0.0F,
+                    static_cast<float>(targetTexture->width),
+                    static_cast<float>(targetTexture->height), 0.0F, 1.0F};
+                const VkRect2D scissor{{0, 0}, {targetTexture->width, targetTexture->height}};
+                vkCmdSetViewport(gpuCommandBuffer->vkCommandBuffer, 0, 1, &viewport);
+                vkCmdSetScissor(gpuCommandBuffer->vkCommandBuffer, 0, 1, &scissor);
+                vkCmdBindPipeline(
+                    gpuCommandBuffer->vkCommandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+                vkCmdBindDescriptorSets(
+                    gpuCommandBuffer->vkCommandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                    pipelineLayout, 0, 1, &descriptorSet, 0, nullptr);
+                const NativeVideoCropPushConstants cropPushConstants{
+                    static_cast<float>(frame.visibleRect.x) / frame.allocationWidth,
+                    static_cast<float>(frame.visibleRect.y) / frame.allocationHeight,
+                    static_cast<float>(frame.visibleRect.width) / frame.allocationWidth,
+                    static_cast<float>(frame.visibleRect.height) / frame.allocationHeight,
+                };
+                vkCmdPushConstants(
+                    gpuCommandBuffer->vkCommandBuffer, pipelineLayout,
+                    VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(cropPushConstants),
+                    &cropPushConstants);
+                vkCmdDraw(gpuCommandBuffer->vkCommandBuffer, 3, 1, 0, 0);
+                vkCmdEndRenderPass(gpuCommandBuffer->vkCommandBuffer);
+            },
+            true);
+        targetTexture->currentAccessTypes.assign({THSVS_ACCESS_COLOR_ATTACHMENT_WRITE});
+        targetTexture->transferAccess = THSVS_ACCESS_COLOR_ATTACHMENT_WRITE;
+        gpuBarrierManager()->checkIn(targetTexture);
+    }
+
+    CC_LOG_INFO("[NativeVideoGPU] AHardwareBuffer Vulkan %s success size=%ux%u ahbFormat=%u vkFormat=%d externalFormat=%llu memoryType=%u linearFilter=%s model=%d range=%d",
+                targetTexture != nullptr ? "blit" : "import",
+                desc.width, desc.height, desc.format, formatProperties.format,
+                static_cast<unsigned long long>(formatProperties.externalFormat), memoryTypeIndex,
+                supportsLinearFilter ? "true" : "false",
+                formatProperties.suggestedYcbcrModel, formatProperties.suggestedYcbcrRange);
+    cleanup();
+    return true;
+}
+#endif
+
 void CCVKDevice::updateBackBufferCount(uint32_t backBufferCount) {
     if (backBufferCount <= _gpuDevice->backBufferCount) return;
     for (uint32_t i = _gpuDevice->backBufferCount; i < backBufferCount; i++) {
@@ -760,6 +2187,11 @@ void CCVKDevice::updateBackBufferCount(uint32_t backBufferCount) {
     _gpuBufferHub->updateBackBufferCount(backBufferCount);
     _gpuDescriptorSetHub->updateBackBufferCount(backBufferCount);
     _gpuDevice->backBufferCount = backBufferCount;
+#if defined(VK_USE_PLATFORM_ANDROID_KHR)
+    if (_nativeVideoVulkanState) {
+        _nativeVideoVulkanState->inFlight.resize(backBufferCount);
+    }
+#endif
 }
 
 void CCVKDevice::initDeviceFeature() {

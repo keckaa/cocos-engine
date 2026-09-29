@@ -24,6 +24,8 @@
 
 #pragma once
 
+#include <memory>
+
 #include "GFXBuffer.h"
 #include "GFXCommandBuffer.h"
 #include "GFXDescriptorSet.h"
@@ -97,6 +99,13 @@ public:
     virtual void copyBuffersToTexture(const uint8_t *const *buffers, Texture *dst, const BufferTextureCopy *regions, uint32_t count) = 0;
     virtual void copyTextureToBuffers(Texture *src, uint8_t *const *buffers, const BufferTextureCopy *region, uint32_t count) = 0;
     virtual bool blitTexture(Texture *src, Texture *dst, const TextureBlit *regions, uint32_t count, Filter filter);
+    virtual bool validateExternalVideoFrame(const ExternalVideoFrame &frame);
+    virtual bool blitExternalVideoFrame(const ExternalVideoFrame &frame, Texture *dst,
+                                        std::shared_ptr<const void> lifetime = nullptr);
+    // Takes ownership of one AHardwareBuffer reference and retires it on the
+    // render/device thread after all in-flight GPU work has completed.
+    virtual bool queueExternalVideoBufferRetirement(void *source);
+    virtual void releaseExternalVideoFrameTarget(Texture *dst);
     virtual void getQueryPoolResults(QueryPool *queryPool) = 0;
 
     inline void copyTextureToBuffers(Texture *src, BufferSrcList &buffers, const BufferTextureCopyList &regions);

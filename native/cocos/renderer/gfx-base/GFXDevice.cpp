@@ -105,6 +105,27 @@ bool Device::blitTexture(Texture *src, Texture *dst, const TextureBlit *regions,
     return true;
 }
 
+bool Device::validateExternalVideoFrame(const ExternalVideoFrame &frame) {
+    std::ignore = frame;
+    return false;
+}
+
+bool Device::blitExternalVideoFrame(const ExternalVideoFrame &frame, Texture *dst,
+                                    std::shared_ptr<const void> lifetime) {
+    std::ignore = frame;
+    std::ignore = dst;
+    std::ignore = lifetime;
+    return false;
+}
+
+bool Device::queueExternalVideoBufferRetirement(void *source) {
+    std::ignore = source;
+    return false;
+}
+
+void Device::releaseExternalVideoFrameTarget(Texture *dst) {
+}
+
 Sampler *Device::getSampler(const SamplerInfo &info) {
     if (!_samplers.count(info)) {
         _samplers[info] = createSampler(info);
@@ -137,14 +158,18 @@ DefaultResource::DefaultResource(Device *device) {
     uint32_t bufferSize = 64;
     ccstd::vector<uint8_t> buffer(bufferSize, 255);
     const uint8_t *bufferData = buffer.data();
+    TextureUsage defaultTextureUsage = TextureUsageBit::SAMPLED | TextureUsageBit::TRANSFER_DST;
+    if (hasFlag(device->getFormatFeatures(Format::RGBA8), FormatFeature::STORAGE_TEXTURE)) {
+        defaultTextureUsage |= TextureUsageBit::STORAGE;
+    }
     if (device->getCapabilities().maxTextureSize >= 2) {
-        _texture2D = device->createTexture({TextureType::TEX2D, TextureUsageBit::STORAGE | TextureUsageBit::SAMPLED | TextureUsageBit::TRANSFER_DST,
+        _texture2D = device->createTexture({TextureType::TEX2D, defaultTextureUsage,
                                             Format::RGBA8, 2, 2, TextureFlagBit::NONE});
         BufferTextureCopy region = {0, 0, 0, {0, 0, 0}, {2, 2, 1}, {0, 0, 1}};
         device->copyBuffersToTexture(&bufferData, _texture2D, &region, 1);
     }
     if (device->getCapabilities().maxTextureSize >= 2) {
-        _textureCube = device->createTexture({TextureType::CUBE, TextureUsageBit::STORAGE | TextureUsageBit::SAMPLED | TextureUsageBit::TRANSFER_DST,
+        _textureCube = device->createTexture({TextureType::CUBE, defaultTextureUsage,
                                               Format::RGBA8, 2, 2, TextureFlagBit::NONE, 6});
         BufferTextureCopy region = {0, 0, 0, {0, 0, 0}, {2, 2, 1}, {0, 0, 1}};
         device->copyBuffersToTexture(&bufferData, _textureCube, &region, 1);
@@ -161,13 +186,13 @@ DefaultResource::DefaultResource(Device *device) {
     }
 
     if (device->getCapabilities().max3DTextureSize >= 2) {
-        _texture3D = device->createTexture({TextureType::TEX3D, TextureUsageBit::STORAGE | TextureUsageBit::SAMPLED | TextureUsageBit::TRANSFER_DST,
+        _texture3D = device->createTexture({TextureType::TEX3D, defaultTextureUsage,
                                             Format::RGBA8, 2, 2, TextureFlagBit::NONE, 1, 1, SampleCount::X1, 2});
         BufferTextureCopy region = {0, 0, 0, {0, 0, 0}, {2, 2, 2}, {0, 0, 1}};
         device->copyBuffersToTexture(&bufferData, _texture3D, &region, 1);
     }
     if (device->getCapabilities().maxArrayTextureLayers >= 2) {
-        _texture2DArray = device->createTexture({TextureType::TEX2D_ARRAY, TextureUsageBit::STORAGE | TextureUsageBit::SAMPLED | TextureUsageBit::TRANSFER_DST,
+        _texture2DArray = device->createTexture({TextureType::TEX2D_ARRAY, defaultTextureUsage,
                                                  Format::RGBA8, 2, 2, TextureFlagBit::NONE, 2});
         BufferTextureCopy region = {0, 0, 0, {0, 0, 0}, {2, 2, 1}, {0, 0, 1}};
         device->copyBuffersToTexture(&bufferData, _texture2DArray, &region, 1);

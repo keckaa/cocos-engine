@@ -488,18 +488,17 @@ public:
     }
 
     void unregisterExternal(GLuint glFramebuffer) {
-        for (auto &fbos : _textureMap) {
-            if (fbos.second.glFramebuffer == glFramebuffer) {
-                fbos.second.glFramebuffer = 0;
-                return;
+        const auto eraseFramebuffer = [glFramebuffer](auto &cacheMap) {
+            for (auto iter = cacheMap.begin(); iter != cacheMap.end();) {
+                if (iter->second.glFramebuffer == glFramebuffer) {
+                    iter = cacheMap.erase(iter);
+                } else {
+                    ++iter;
+                }
             }
-        }
-        for (auto &fbos : _renderbufferMap) {
-            if (fbos.second.glFramebuffer == glFramebuffer) {
-                fbos.second.glFramebuffer = 0;
-                return;
-            }
-        }
+        };
+        eraseFramebuffer(_textureMap);
+        eraseFramebuffer(_renderbufferMap);
     }
 
     GLuint getFramebufferFromTexture(const GLES2GPUTexture *gpuTexture) {

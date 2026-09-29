@@ -24,6 +24,8 @@
 
 #pragma once
 
+#include <memory>
+
 #include "base/Agent.h"
 #include "base/std/container/unordered_set.h"
 #include "base/threading/Semaphore.h"
@@ -37,6 +39,7 @@ namespace gfx {
 
 class CommandBuffer;
 class CommandBufferAgent;
+struct NativeVideoAsyncBlitRegistry;
 
 class CC_DLL DeviceAgent final : public Agent<Device> {
 public:
@@ -91,6 +94,11 @@ public:
     void copyBuffersToTexture(const uint8_t *const *buffers, Texture *dst, const BufferTextureCopy *regions, uint32_t count) override;
     void copyTextureToBuffers(Texture *src, uint8_t *const *buffers, const BufferTextureCopy *region, uint32_t count) override;
     bool blitTexture(Texture *src, Texture *dst, const TextureBlit *regions, uint32_t count, Filter filter) override;
+    bool validateExternalVideoFrame(const ExternalVideoFrame &frame) override;
+    bool blitExternalVideoFrame(const ExternalVideoFrame &frame, Texture *dst,
+                                std::shared_ptr<const void> lifetime = nullptr) override;
+    bool queueExternalVideoBufferRetirement(void *source) override;
+    void releaseExternalVideoFrameTarget(Texture *dst) override;
     void flushCommands(CommandBuffer *const *cmdBuffs, uint32_t count) override;
     void getQueryPoolResults(QueryPool *queryPool) override;
     MemoryStatus &getMemoryStatus() override { return _actor->getMemoryStatus(); }
@@ -121,6 +129,7 @@ protected:
 
     bool _multithreaded{false};
     MessageQueue *_mainMessageQueue{nullptr};
+    std::unique_ptr<NativeVideoAsyncBlitRegistry> _nativeVideoAsyncBlits;
 
     uint32_t _currentIndex = 0U;
 #if CC_USE_XR

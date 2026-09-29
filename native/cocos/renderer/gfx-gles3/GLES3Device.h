@@ -69,6 +69,11 @@ public:
     void frameSync() override{};
     void acquire(Swapchain *const *swapchains, uint32_t count) override;
     void present() override;
+    bool validateExternalVideoFrame(const ExternalVideoFrame &frame) override;
+    bool blitExternalVideoFrame(const ExternalVideoFrame &frame, Texture *target,
+                                std::shared_ptr<const void> lifetime = nullptr) override;
+    bool queueExternalVideoBufferRetirement(void *source) override;
+    void releaseExternalVideoFrameTarget(Texture *target) override;
 
     inline const GLESBindingMapping &bindingMappings() const { return _bindingMappings; }
 
@@ -151,6 +156,9 @@ protected:
     uint32_t _stagingBufferSize{0};
 
     IXRInterface *_xr{nullptr};
+
+    struct NativeVideoGLESState;
+    std::unique_ptr<NativeVideoGLESState> _nativeVideoGLESState;
 };
 
 } // namespace gfx

@@ -80,16 +80,23 @@ public class CocosDownloader {
     }
 
     private void onFinish(final int id, final int errCode, final String errStr, final byte[] data) {
-        Call task =_taskMap.get(id);
+        Call task = _taskMap.remove(id);
         if (null == task) return;
-        _taskMap.remove(id);
-        _runningTaskCount -= 1;
+        finishRunningTask();
         CocosHelper.runOnGameThread(new Runnable() {
             @Override
             public void run() {
                 nativeOnFinish(_id, id, errCode, errStr, data);
             }
         });
+    }
+
+    private void finishRunningTask() {
+        synchronized (_taskQueue) {
+            if (_runningTaskCount > 0) {
+                _runningTaskCount -= 1;
+            }
+        }
         runNextTaskIfExists();
     }
 
@@ -353,17 +360,10 @@ public class CocosDownloader {
         GlobalObject.runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                Iterator iter = downloader._taskMap.entrySet().iterator();
-                while (iter.hasNext()) {
-                    Map.Entry entry = (Map.Entry) iter.next();
-                    Object key = entry.getKey();
-                    Call task = (Call) entry.getValue();
-                    if (null != task && Integer.parseInt(key.toString()) == id) {
-                        task.cancel();
-                        downloader._taskMap.remove(id);
-                        downloader.runNextTaskIfExists();
-                        break;
-                    }
+                Call task = downloader._taskMap.remove(id);
+                if (null != task) {
+                    task.cancel();
+                    downloader.finishRunningTask();
                 }
             }
         });
