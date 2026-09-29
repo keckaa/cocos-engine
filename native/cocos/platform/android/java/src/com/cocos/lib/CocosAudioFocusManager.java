@@ -32,10 +32,14 @@ import android.media.AudioManager;
 import android.os.Build;
 import android.util.Log;
 
-class CocosAudioFocusManager {
+public class CocosAudioFocusManager {
 
     private static final String _TAG = "CocosAudioFocusManager";
     private static boolean isAudioFocusLost = true;
+    private static Context sContext;
+    private static AudioManager sAudioManager;
+    private static AudioFocusRequest sFocusRequest;
+    private static int sVideoMediaOwners;
 
     private final static AudioManager.OnAudioFocusChangeListener sAfChangeListener = focusChange -> {
         Log.d(_TAG, "onAudioFocusChange: " + focusChange + ", thread: " + Thread.currentThread().getName());
@@ -65,52 +69,85 @@ class CocosAudioFocusManager {
         }
     };
 
-    static void registerAudioFocusListener(Context context) {
-        AudioManager am = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
-        assert am != null;
+    static synchronized void registerAudioFocusListener(Context context) {
+        sContext = context.getApplicationContext();
+        sAudioManager = (AudioManager) sContext.getSystemService(Context.AUDIO_SERVICE);
+        requestCurrentFocus();
+    }
+
+    static synchronized void unregisterAudioFocusListener(Context context) {
+        abandonCurrentFocus();
+        sAudioManager = null;
+        sContext = null;
+    }
+
+    public static synchronized boolean acquireVideoMediaFocus() {
+        sVideoMediaOwners++;
+        if (sAudioManager == null) return true;
+        if (requestCurrentFocus()) return true;
+        sVideoMediaOwners--;
+        requestCurrentFocus();
+        return false;
+    }
+
+    public static synchronized void releaseVideoMediaFocus() {
+        if (sVideoMediaOwners <= 0) return;
+        sVideoMediaOwners--;
+        if (sAudioManager != null) requestCurrentFocus();
+    }
+
+    private static boolean requestCurrentFocus() {
+        if (sAudioManager == null) return false;
+        abandonCurrentFocus();
         int result;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            final boolean videoMedia = sVideoMediaOwners > 0;
             AudioAttributes playbackAttributes = new AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_GAME)
-                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .setUsage(videoMedia ? AudioAttributes.USAGE_MEDIA : AudioAttributes.USAGE_GAME)
+                .setContentType(videoMedia
+                    ? AudioAttributes.CONTENT_TYPE_MOVIE
+                    : AudioAttributes.CONTENT_TYPE_MUSIC)
                 .build();
 
-            // set the playback attributes for the focus requester
-            AudioFocusRequest focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            sFocusRequest = new AudioFocusRequest.Builder(videoMedia
+                    ? AudioManager.AUDIOFOCUS_GAIN
+                    : AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
                 .setAudioAttributes(playbackAttributes)
-                .setWillPauseWhenDucked(true)
+                .setWillPauseWhenDucked(!videoMedia)
                 .setOnAudioFocusChangeListener(sAfChangeListener)
                 .build();
 
-            result = am.requestAudioFocus(focusRequest);
+            result = sAudioManager.requestAudioFocus(sFocusRequest);
         } else {
-            // Request audio focus for playback
-            result = am.requestAudioFocus(sAfChangeListener,
-                // Use the music stream.
+            result = sAudioManager.requestAudioFocus(sAfChangeListener,
                 AudioManager.STREAM_MUSIC,
-                // Request permanent focus.
-                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
+                sVideoMediaOwners > 0
+                    ? AudioManager.AUDIOFOCUS_GAIN
+                    : AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
         }
 
         if (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-            Log.d(_TAG, "requestAudioFocus succeed");
+            Log.d(_TAG, "requestAudioFocus succeed, videoMediaOwners=" + sVideoMediaOwners);
             isAudioFocusLost = false;
             CocosHelper.runOnGameThreadAtForeground(() -> nativeSetAudioVolumeFactor(1.0f));
-            return;
+            return true;
         }
 
         Log.e(_TAG, "requestAudioFocus failed!");
+        sFocusRequest = null;
+        return false;
     }
 
-    static void unregisterAudioFocusListener(Context context) {
-        AudioManager am = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
-        assert am != null;
-        int result = am.abandonAudioFocus(sAfChangeListener);
-        if (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-            Log.d(_TAG, "abandonAudioFocus succeed!");
+    private static void abandonCurrentFocus() {
+        if (sAudioManager == null) return;
+        int result;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && sFocusRequest != null) {
+            result = sAudioManager.abandonAudioFocusRequest(sFocusRequest);
+            sFocusRequest = null;
         } else {
-            Log.e(_TAG, "abandonAudioFocus failed!");
+            result = sAudioManager.abandonAudioFocus(sAfChangeListener);
         }
+        Log.d(_TAG, "abandonAudioFocus result=" + result);
     }
 
     static boolean isAudioFocusLoss() {

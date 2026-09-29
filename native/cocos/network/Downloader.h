@@ -65,6 +65,7 @@ struct CC_DLL DownloaderHints {
     uint32_t countOfMaxProcessingTasks{6};
     uint32_t timeoutInSeconds{45};
     ccstd::string tempFileNameSuffix{".tmp"};
+    bool useBackgroundSession{true};
 };
 
 class CC_DLL Downloader final {
