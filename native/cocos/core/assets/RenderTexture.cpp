@@ -66,6 +66,13 @@ void RenderTexture::reset(const IRenderTextureCreateInfo &info) {
 
 bool RenderTexture::destroy() {
     if (_window != nullptr) {
+        auto *device = getGFXDevice();
+        auto *target = getGFXTexture();
+        if (device != nullptr && target != nullptr) {
+            device->releaseExternalVideoFrameTarget(target);
+        }
+    }
+    if (_window != nullptr) {
         Root::getInstance()->destroyWindow(_window);
         _window = nullptr;
     }
@@ -76,6 +83,11 @@ void RenderTexture::resize(uint32_t width, uint32_t height) {
     _width = std::floor(clampf(static_cast<float>(width), 1.F, 2048.F));
     _height = std::floor(clampf(static_cast<float>(height), 1.F, 2048.F));
     if (_window != nullptr) {
+        auto *device = getGFXDevice();
+        auto *target = getGFXTexture();
+        if (device != nullptr && target != nullptr) {
+            device->releaseExternalVideoFrameTarget(target);
+        }
         _window->resize(_width, _height);
     }
     // emit(ccstd::string("resize"), _window); //TODO(xwx): not inherit form Eventify in Asset base class
@@ -141,6 +153,31 @@ bool RenderTexture::blitGFXFrame(gfx::Texture *source) {
     return device->blitTexture(source, target, &region, 1, gfx::Filter::POINT);
 }
 
+bool RenderTexture::validateExternalVideoFrame(const gfx::ExternalVideoFrame &frame) {
+    if (!isValid() || !frame.isValid()) {
+        return false;
+    }
+    auto *device = getGFXDevice();
+    return device != nullptr && device->validateExternalVideoFrame(frame);
+}
+
+bool RenderTexture::blitExternalVideoFrame(const gfx::ExternalVideoFrame &frame,
+                                           std::shared_ptr<const void> lifetime) {
+    if (!isValid() || !frame.isValid()
+        || _width != frame.visibleRect.width || _height != frame.visibleRect.height) {
+        return false;
+    }
+#if (CC_PLATFORM == CC_PLATFORM_ANDROID) \
+    || (CC_PLATFORM == CC_PLATFORM_IOS) || (CC_PLATFORM == CC_PLATFORM_MACOS)
+    auto *device = getGFXDevice();
+    auto *target = getGFXTexture();
+    return device != nullptr && target != nullptr
+        && device->blitExternalVideoFrame(frame, target, std::move(lifetime));
+#else
+    return false;
+#endif
+}
+
 void RenderTexture::onLoaded() {
     initWindow();
 }
@@ -156,6 +193,11 @@ void RenderTexture::initWindow() {
     windowInfo.colorTextureUsage |= gfx::TextureUsageBit::TRANSFER_SRC | gfx::TextureUsageBit::TRANSFER_DST;
 
     if (_window != nullptr) {
+        auto *device = getGFXDevice();
+        auto *target = getGFXTexture();
+        if (device != nullptr && target != nullptr) {
+            device->releaseExternalVideoFrameTarget(target);
+        }
         _window->destroy();
         _window->initialize(device, windowInfo);
     } else {
@@ -195,6 +237,11 @@ void RenderTexture::initWindow(const IRenderTextureCreateInfo &info) {
     }
 
     if (_window != nullptr) {
+        auto *device = getGFXDevice();
+        auto *target = getGFXTexture();
+        if (device != nullptr && target != nullptr) {
+            device->releaseExternalVideoFrameTarget(target);
+        }
         _window->destroy();
         _window->initialize(device, windowInfo);
     } else {

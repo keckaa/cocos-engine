@@ -24,6 +24,8 @@
 
 #pragma once
 
+#include <memory>
+
 #include "core/assets/TextureBase.h"
 #include "renderer/gfx-base/GFXDef.h"
 
@@ -104,6 +106,19 @@ public:
      * Call this from the game/render update thread, not a decoder worker thread.
      */
     bool blitGFXFrame(gfx::Texture *source);
+
+    /**
+     * Validate that a platform video frame can be imported by the active gfx
+     * backend without exposing the platform handle to script or materials.
+     */
+    bool validateExternalVideoFrame(const gfx::ExternalVideoFrame &frame);
+
+    /**
+     * Convert a platform video frame into this ordinary RGBA render target.
+     * Platform handles and synchronization stay inside the active gfx backend.
+     */
+    bool blitExternalVideoFrame(const gfx::ExternalVideoFrame &frame,
+                                 std::shared_ptr<const void> lifetime = nullptr);
 
     void onLoaded() override;
 

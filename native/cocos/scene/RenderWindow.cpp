@@ -108,9 +108,14 @@ bool RenderWindow::initialize(gfx::Device *device, IRenderWindowInfo &info) {
             _colorTextures.pushBack(device->createTexture(textureInfo));
         }
         if (info.renderPassInfo.depthStencilAttachment.format != gfx::Format::UNKNOWN) {
+            const auto depthStencilFormat = info.renderPassInfo.depthStencilAttachment.format;
+            auto depthStencilUsage = gfx::TextureUsageBit::DEPTH_STENCIL_ATTACHMENT;
+            if (hasFlag(device->getFormatFeatures(depthStencilFormat), gfx::FormatFeature::SAMPLED_TEXTURE)) {
+                depthStencilUsage |= gfx::TextureUsageBit::SAMPLED;
+            }
             _depthStencilTexture = device->createTexture({gfx::TextureType::TEX2D,
-                                                          gfx::TextureUsageBit::DEPTH_STENCIL_ATTACHMENT | gfx::TextureUsageBit::SAMPLED,
-                                                          info.renderPassInfo.depthStencilAttachment.format,
+                                                          depthStencilUsage,
+                                                          depthStencilFormat,
                                                           _width,
                                                           _height});
         }

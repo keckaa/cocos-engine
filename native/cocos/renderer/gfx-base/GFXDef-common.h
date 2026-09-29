@@ -909,6 +909,23 @@ struct Rect {
     EXPOSE_COPY_FN(Rect)
 };
 
+struct ExternalVideoFrame {
+    void *source{nullptr};
+    uint32_t allocationWidth{0};
+    uint32_t allocationHeight{0};
+    Rect visibleRect;
+
+    bool isValid() const {
+        if (source == nullptr || allocationWidth == 0 || allocationHeight == 0
+            || visibleRect.x < 0 || visibleRect.y < 0
+            || visibleRect.width == 0 || visibleRect.height == 0) {
+            return false;
+        }
+        return static_cast<uint64_t>(visibleRect.x) + visibleRect.width <= allocationWidth
+            && static_cast<uint64_t>(visibleRect.y) + visibleRect.height <= allocationHeight;
+    }
+};
+
 struct Extent {
     uint32_t width{0};
     uint32_t height{0};
