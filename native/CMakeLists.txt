@@ -1753,6 +1753,8 @@ cocos_source_files(
 if(CC_USE_GLES2 OR CC_USE_GLES3)
     cocos_source_files(
         cocos/renderer/gfx-gles-common/GLESCommandPool.h
+        cocos/renderer/gfx-gles-common/NativeVideoGLES.cpp
+        cocos/renderer/gfx-gles-common/NativeVideoGLES.h
         cocos/renderer/gfx-gles-common/eglw.cpp
         cocos/renderer/gfx-gles-common/gles2w.cpp
     )

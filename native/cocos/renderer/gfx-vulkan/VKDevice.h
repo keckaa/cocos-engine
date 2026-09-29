@@ -99,6 +99,15 @@ public:
     inline CCVKGPUInputAssemblerHub *gpuIAHub() const { return _gpuIAHub.get(); }
     inline CCVKPipelineCache *pipelineCache() const { return _pipelineCache.get(); }
 
+#if defined(VK_USE_PLATFORM_ANDROID_KHR)
+    bool validateAndroidHardwareBuffer(const ExternalVideoFrame &frame);
+    bool validateExternalVideoFrame(const ExternalVideoFrame &frame) override;
+    bool blitExternalVideoFrame(const ExternalVideoFrame &frame, Texture *target,
+                                std::shared_ptr<const void> lifetime = nullptr) override;
+    bool queueExternalVideoBufferRetirement(void *source) override;
+    void releaseExternalVideoFrameTarget(Texture *target) override;
+#endif
+
     CCVKGPUFencePool *gpuFencePool();
     CCVKGPURecycleBin *gpuRecycleBin();
     CCVKGPUStagingBufferPool *gpuStagingBufferPool();
@@ -144,6 +153,18 @@ protected:
     void initDeviceFeature();
     void initExtensionCapability();
 
+#if defined(VK_USE_PLATFORM_ANDROID_KHR)
+    struct NativeVideoVulkanState;
+    bool processAndroidHardwareBuffer(const ExternalVideoFrame &frame, Texture *target,
+                                      std::shared_ptr<const void> lifetime);
+    bool processAndroidHardwareBufferLegacy(const ExternalVideoFrame &frame, Texture *target,
+                                            std::shared_ptr<const void> lifetime);
+    void resizeAndroidVideoInFlight(uint32_t backBufferCount);
+    void clearAndroidVideoInFlight(uint32_t backBufferIndex);
+    void synchronizeAndroidVideoInFlight();
+    void drainRetiredAndroidVideoBuffers();
+#endif
+
     std::unique_ptr<CCVKGPUDevice> _gpuDevice;
     std::unique_ptr<CCVKGPUContext> _gpuContext;
 
@@ -159,6 +180,10 @@ protected:
     std::unique_ptr<CCVKGPUDescriptorSetHub> _gpuDescriptorSetHub;
     std::unique_ptr<CCVKGPUInputAssemblerHub> _gpuIAHub;
     std::unique_ptr<CCVKPipelineCache> _pipelineCache;
+
+#if defined(VK_USE_PLATFORM_ANDROID_KHR)
+    std::unique_ptr<NativeVideoVulkanState> _nativeVideoVulkanState;
+#endif
 
     ccstd::vector<const char *> _layers;
     ccstd::vector<const char *> _extensions;
