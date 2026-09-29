@@ -26,9 +26,20 @@
 
 #if CC_PLATFORM == CC_PLATFORM_ANDROID
 
-    #include <cstring>
+    #include <android/native_window_jni.h>
 
+    #include <algorithm>
+    #include <chrono>
+    #include <cstring>
+    #include <limits>
+    #include <vector>
+
+    #include "application/ApplicationManager.h"
     #include "base/Log.h"
+    #include "base/Scheduler.h"
+    #include "engine/BaseEngine.h"
+    #include "renderer/gfx-base/GFXDevice.h"
+    #include "platform/java/jni/JniHelper.h"
 
 namespace cc {
 namespace gfx {
@@ -52,7 +63,406 @@ void clearGLErrors() {
     }
 }
 
+constexpr const char *SURFACE_TEXTURE_CLASS = "com/cocos/lib/CocosVideoSurfaceTexture";
+
+bool clearJniException(JNIEnv *env, const char *action) {
+    if (env == nullptr || !env->ExceptionCheck()) return false;
+    env->ExceptionDescribe();
+    env->ExceptionClear();
+    CC_LOG_ERROR("[NativeVideoGPU] SurfaceTexture JNI exception action=%s", action);
+    return true;
+}
+
 } // namespace
+
+class NativeVideoSurfaceTexturePool final {
+public:
+    static NativeVideoSurfaceTexturePool &instance() {
+        // SurfaceTexture transports are a process-lifetime engine baseline.
+        // Deliberately keep the pool alive until Android tears down the process.
+        static auto *pool = new NativeVideoSurfaceTexturePool();
+        return *pool;
+    }
+
+    std::shared_ptr<NativeVideoSurfaceTexture> acquire(uint32_t width, uint32_t height) {
+        NativeVideoSurfaceTexture *surfaceTexture = nullptr;
+        bool reused = false;
+        {
+            std::lock_guard<std::mutex> lock(_mutex);
+            if (!_idle.empty()) {
+                surfaceTexture = _idle.back();
+                _idle.pop_back();
+                reused = true;
+            }
+        }
+
+        if (surfaceTexture == nullptr) {
+            surfaceTexture = new NativeVideoSurfaceTexture();
+            if (!surfaceTexture->initialize(width, height)) {
+                // A partially initialized transport has never been connected to
+                // MediaCodec. Keep it process-owned instead of exercising a
+                // vendor runtime destruction path that is known to be unsafe.
+                std::lock_guard<std::mutex> lock(_mutex);
+                _quarantined.push_back(surfaceTexture);
+                return nullptr;
+            }
+            std::lock_guard<std::mutex> lock(_mutex);
+            ++_created;
+        }
+
+        if (!surfaceTexture->prepareForReuse(width, height)) {
+            std::lock_guard<std::mutex> lock(_mutex);
+            _quarantined.push_back(surfaceTexture);
+            return nullptr;
+        }
+
+        NativeVideoSurfaceTexturePoolDiagnostics diagnostics;
+        {
+            std::lock_guard<std::mutex> lock(_mutex);
+            ++_active;
+            _peak = std::max(_peak, _active);
+            if (reused) ++_reused;
+            diagnostics = diagnosticsLocked();
+        }
+        CC_LOG_INFO("[NativeVideoGPU] SurfaceTexture pool action=%s active=%u idle=%u peak=%u created=%llu reused=%llu baseline=%lld size=%ux%u",
+                    reused ? "reuse" : "create", diagnostics.active, diagnostics.idle,
+                    diagnostics.peak, static_cast<unsigned long long>(diagnostics.created),
+                    static_cast<unsigned long long>(diagnostics.reused),
+                    static_cast<long long>(surfaceTexture->producerSequenceBaseline()),
+                    width, height);
+        return std::shared_ptr<NativeVideoSurfaceTexture>(
+            surfaceTexture, [](NativeVideoSurfaceTexture *value) {
+                NativeVideoSurfaceTexturePool::instance().release(value);
+            });
+    }
+
+    void release(NativeVideoSurfaceTexture *surfaceTexture) {
+        if (surfaceTexture == nullptr) return;
+        NativeVideoSurfaceTexturePoolDiagnostics diagnostics;
+        {
+            std::lock_guard<std::mutex> lock(_mutex);
+            if (_active > 0) --_active;
+            _idle.push_back(surfaceTexture);
+            diagnostics = diagnosticsLocked();
+        }
+        CC_LOG_INFO("[NativeVideoGPU] SurfaceTexture pool action=idle active=%u idle=%u peak=%u created=%llu reused=%llu",
+                    diagnostics.active, diagnostics.idle, diagnostics.peak,
+                    static_cast<unsigned long long>(diagnostics.created),
+                    static_cast<unsigned long long>(diagnostics.reused));
+    }
+
+    NativeVideoSurfaceTexturePoolDiagnostics diagnostics() const {
+        std::lock_guard<std::mutex> lock(_mutex);
+        return diagnosticsLocked();
+    }
+
+private:
+    NativeVideoSurfaceTexturePoolDiagnostics diagnosticsLocked() const {
+        NativeVideoSurfaceTexturePoolDiagnostics result;
+        result.active = _active;
+        result.idle = static_cast<uint32_t>(_idle.size());
+        result.peak = _peak;
+        result.created = _created;
+        result.reused = _reused;
+        return result;
+    }
+
+    mutable std::mutex _mutex;
+    std::vector<NativeVideoSurfaceTexture *> _idle;
+    std::vector<NativeVideoSurfaceTexture *> _quarantined;
+    uint32_t _active{0};
+    uint32_t _peak{0};
+    uint64_t _created{0};
+    uint64_t _reused{0};
+};
+
+std::shared_ptr<NativeVideoSurfaceTexture> NativeVideoSurfaceTexture::create(
+    uint32_t width, uint32_t height) {
+    if (width == 0 || height == 0) return nullptr;
+    return NativeVideoSurfaceTexturePool::instance().acquire(width, height);
+}
+
+NativeVideoSurfaceTexturePoolDiagnostics NativeVideoSurfaceTexture::poolDiagnostics() {
+    return NativeVideoSurfaceTexturePool::instance().diagnostics();
+}
+
+bool NativeVideoSurfaceTexture::initialize(uint32_t width, uint32_t height) {
+    JNIEnv *env = JniHelper::getEnv();
+    if (env == nullptr) return false;
+    jobject localObject = JniHelper::newObject(
+        SURFACE_TEXTURE_CLASS, static_cast<jint>(width), static_cast<jint>(height));
+    if (localObject == nullptr || clearJniException(env, "construct")) {
+        if (localObject != nullptr) env->DeleteLocalRef(localObject);
+        return false;
+    }
+
+    JniMethodInfo method;
+    if (!JniHelper::getMethodInfo(
+            method, SURFACE_TEXTURE_CLASS, "getSurface", "()Landroid/view/Surface;")) {
+        env->DeleteLocalRef(localObject);
+        return false;
+    }
+    jobject surface = method.env->CallObjectMethod(localObject, method.methodID);
+    method.env->DeleteLocalRef(method.classID);
+    if (surface == nullptr || clearJniException(method.env, "getSurface")) {
+        if (surface != nullptr) method.env->DeleteLocalRef(surface);
+        env->DeleteLocalRef(localObject);
+        return false;
+    }
+    ANativeWindow *window = ANativeWindow_fromSurface(method.env, surface);
+    method.env->DeleteLocalRef(surface);
+    if (window == nullptr) {
+        env->DeleteLocalRef(localObject);
+        return false;
+    }
+
+    jobject globalObject = env->NewGlobalRef(localObject);
+    env->DeleteLocalRef(localObject);
+    if (globalObject == nullptr || clearJniException(env, "NewGlobalRef")) {
+        ANativeWindow_release(window);
+        return false;
+    }
+    _javaObject = globalObject;
+    _window = window;
+    _width = width;
+    _height = height;
+    _transform = {1.F, 0.F, 0.F, 0.F,
+                  0.F, 1.F, 0.F, 0.F,
+                  0.F, 0.F, 1.F, 0.F,
+                  0.F, 0.F, 0.F, 1.F};
+    return true;
+}
+
+bool NativeVideoSurfaceTexture::prepareForReuse(uint32_t width, uint32_t height) {
+    if (_javaObject == nullptr || _window == nullptr || width == 0 || height == 0) return false;
+    JniMethodInfo method;
+    if (!JniHelper::getMethodInfo(
+            method, SURFACE_TEXTURE_CLASS, "prepareForReuse", "(II)J")) {
+        return false;
+    }
+    const jlong baseline = method.env->CallLongMethod(
+        static_cast<jobject>(_javaObject), method.methodID,
+        static_cast<jint>(width), static_cast<jint>(height));
+    const bool failed = clearJniException(method.env, "prepareForReuse");
+    method.env->DeleteLocalRef(method.classID);
+    if (failed || baseline == std::numeric_limits<jlong>::min()) return false;
+
+    _width.store(width, std::memory_order_release);
+    _height.store(height, std::memory_order_release);
+    _producerSequenceBaseline.store(static_cast<int64_t>(baseline), std::memory_order_release);
+    _timestampNs = -1;
+    {
+        std::lock_guard<std::mutex> lock(_updateMutex);
+        const uint64_t sequence = baseline > 0 ? static_cast<uint64_t>(baseline) : 0;
+        _requestedSequence = sequence;
+        _completedSequence = sequence;
+        _failedSequence = sequence;
+    }
+    return true;
+}
+
+NativeVideoSurfaceTexture::~NativeVideoSurfaceTexture() {
+    if (_texture != 0) {
+        if (eglGetCurrentContext() != EGL_NO_CONTEXT) {
+            JniMethodInfo detach;
+            if (JniHelper::getMethodInfo(
+                    detach, SURFACE_TEXTURE_CLASS, "detachFromGLContext", "()V")) {
+                detach.env->CallVoidMethod(static_cast<jobject>(_javaObject), detach.methodID);
+                clearJniException(detach.env, "detachFromGLContext");
+                detach.env->DeleteLocalRef(detach.classID);
+            }
+            glDeleteTextures(1, &_texture);
+        } else {
+            CC_LOG_WARNING("[NativeVideoGPU] SurfaceTexture OES texture released without current context id=%u",
+                           _texture);
+        }
+        _texture = 0;
+    }
+    // Drop every native producer reference before releasing the Java
+    // SurfaceTexture consumer. Older vendor Binder implementations can crash
+    // while processing deferred producer dereferences in the opposite order.
+    if (_window != nullptr) {
+        ANativeWindow_release(_window);
+        _window = nullptr;
+    }
+    JNIEnv *env = JniHelper::getEnv();
+    if (env != nullptr && _javaObject != nullptr) {
+        JniMethodInfo method;
+        if (JniHelper::getMethodInfo(method, SURFACE_TEXTURE_CLASS, "release", "()V")) {
+            method.env->CallVoidMethod(static_cast<jobject>(_javaObject), method.methodID);
+            clearJniException(method.env, "release");
+            method.env->DeleteLocalRef(method.classID);
+        }
+        env->DeleteGlobalRef(static_cast<jobject>(_javaObject));
+        _javaObject = nullptr;
+    }
+}
+
+bool NativeVideoSurfaceTexture::isValid() const {
+    return _javaObject != nullptr && _window != nullptr && width() > 0 && height() > 0;
+}
+
+bool NativeVideoSurfaceTexture::isSupported(bool requireESSL3) {
+    const char *extensions = reinterpret_cast<const char *>(glGetString(GL_EXTENSIONS));
+    return hasExtension(extensions, "GL_OES_EGL_image_external")
+        && (!requireESSL3
+            || hasExtension(extensions, "GL_OES_EGL_image_external_essl3"));
+}
+
+bool NativeVideoSurfaceTexture::adoptProducerAllocation(uint32_t width, uint32_t height) {
+    if (!isValid() || width == 0 || height == 0) return false;
+    _width.store(width, std::memory_order_release);
+    _height.store(height, std::memory_order_release);
+    return true;
+}
+
+bool NativeVideoSurfaceTexture::awaitFrameAfter(
+    int64_t sequence, int32_t timeoutMs, int64_t *producedSequence) const {
+    if (!isValid() || producedSequence == nullptr || timeoutMs < 0) return false;
+    JniMethodInfo method;
+    if (!JniHelper::getMethodInfo(
+            method, SURFACE_TEXTURE_CLASS, "awaitFrameAfter", "(JI)J")) {
+        return false;
+    }
+    const jlong result = method.env->CallLongMethod(
+        static_cast<jobject>(_javaObject), method.methodID,
+        static_cast<jlong>(sequence), static_cast<jint>(timeoutMs));
+    const bool failed = clearJniException(method.env, "awaitFrameAfter");
+    method.env->DeleteLocalRef(method.classID);
+    if (failed || result <= sequence) return false;
+    *producedSequence = static_cast<int64_t>(result);
+    return true;
+}
+
+bool NativeVideoSurfaceTexture::requestUpdate(const ExternalVideoFrame &frame) {
+    if (!isValid() || frame.source != this || frame.sequence == 0
+        || frame.sourceType != ExternalVideoFrameSource::ANDROID_SURFACE_TEXTURE) {
+        return false;
+    }
+    {
+        std::lock_guard<std::mutex> lock(_updateMutex);
+        if (frame.sequence <= _requestedSequence) return true;
+        _requestedSequence = frame.sequence;
+    }
+    const auto application = ApplicationManager::getInstance()->getCurrentApp();
+    const auto engine = application ? application->getEngine() : nullptr;
+    const auto scheduler = engine ? engine->getScheduler() : nullptr;
+    if (!scheduler) {
+        std::lock_guard<std::mutex> lock(_updateMutex);
+        _failedSequence = std::max(_failedSequence, frame.sequence);
+        _updateCondition.notify_all();
+        return false;
+    }
+    auto self = shared_from_this();
+    scheduler->performFunctionInCocosThread([self, frame]() {
+        auto *device = Device::getInstance();
+        if (device == nullptr
+            || !device->consumeExternalVideoFrame(frame, self)) {
+            self->completeUpdate(frame.sequence, false);
+        }
+    });
+    return true;
+}
+
+NativeVideoSurfaceTextureUpdateStatus NativeVideoSurfaceTexture::updateStatusLocked(
+    uint64_t sequence) const {
+    if (_completedSequence >= sequence) {
+        return NativeVideoSurfaceTextureUpdateStatus::SUCCEEDED;
+    }
+    if (_failedSequence >= sequence) {
+        return NativeVideoSurfaceTextureUpdateStatus::FAILED;
+    }
+    return NativeVideoSurfaceTextureUpdateStatus::PENDING;
+}
+
+NativeVideoSurfaceTextureUpdateStatus NativeVideoSurfaceTexture::waitForUpdate(
+    uint64_t sequence, int32_t timeoutMs) const {
+    if (sequence == 0 || timeoutMs < 0) {
+        return NativeVideoSurfaceTextureUpdateStatus::FAILED;
+    }
+    std::unique_lock<std::mutex> lock(_updateMutex);
+    if (updateStatusLocked(sequence) == NativeVideoSurfaceTextureUpdateStatus::PENDING
+        && timeoutMs > 0) {
+        _updateCondition.wait_for(
+            lock, std::chrono::milliseconds(timeoutMs), [this, sequence]() {
+                return updateStatusLocked(sequence)
+                    != NativeVideoSurfaceTextureUpdateStatus::PENDING;
+            });
+    }
+    return updateStatusLocked(sequence);
+}
+
+void NativeVideoSurfaceTexture::completeUpdate(uint64_t sequence, bool succeeded) {
+    {
+        std::lock_guard<std::mutex> lock(_updateMutex);
+        if (succeeded) {
+            _completedSequence = std::max(_completedSequence, sequence);
+        } else {
+            _failedSequence = std::max(_failedSequence, sequence);
+        }
+    }
+    _updateCondition.notify_all();
+}
+
+bool NativeVideoSurfaceTexture::updateTexture(uint64_t sequence) {
+    if (sequence == 0) return false;
+    if (_textureSequence.load(std::memory_order_acquire) >= sequence) return true;
+    if (!isValid()) return false;
+    clearGLErrors();
+    if (_texture == 0) {
+        glGenTextures(1, &_texture);
+        glBindTexture(GL_TEXTURE_EXTERNAL_OES, _texture);
+        glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        if (_texture == 0 || glGetError() != GL_NO_ERROR) {
+            if (_texture != 0) glDeleteTextures(1, &_texture);
+            _texture = 0;
+            return false;
+        }
+        JniMethodInfo attach;
+        if (!JniHelper::getMethodInfo(
+                attach, SURFACE_TEXTURE_CLASS, "attachToGLContext", "(I)Z")) {
+            glDeleteTextures(1, &_texture);
+            _texture = 0;
+            return false;
+        }
+        const jboolean attached = attach.env->CallBooleanMethod(
+            static_cast<jobject>(_javaObject), attach.methodID, static_cast<jint>(_texture));
+        const bool failed = clearJniException(attach.env, "attachToGLContext");
+        attach.env->DeleteLocalRef(attach.classID);
+        if (failed || attached != JNI_TRUE) {
+            glDeleteTextures(1, &_texture);
+            _texture = 0;
+            return false;
+        }
+    }
+
+    JniMethodInfo update;
+    if (!JniHelper::getMethodInfo(
+            update, SURFACE_TEXTURE_CLASS, "updateTexture", "([F)J")) {
+        return false;
+    }
+    jfloatArray matrix = update.env->NewFloatArray(16);
+    if (matrix == nullptr) {
+        update.env->DeleteLocalRef(update.classID);
+        return false;
+    }
+    const jlong timestamp = update.env->CallLongMethod(
+        static_cast<jobject>(_javaObject), update.methodID, matrix);
+    const bool failed = clearJniException(update.env, "updateTexture");
+    if (!failed && timestamp != std::numeric_limits<jlong>::min()) {
+        update.env->GetFloatArrayRegion(matrix, 0, 16, _transform.data());
+    }
+    update.env->DeleteLocalRef(matrix);
+    update.env->DeleteLocalRef(update.classID);
+    if (failed || timestamp == std::numeric_limits<jlong>::min()) return false;
+    _timestampNs = static_cast<int64_t>(timestamp);
+    if (glGetError() != GL_NO_ERROR) return false;
+    _textureSequence.store(sequence, std::memory_order_release);
+    return true;
+}
 
 bool NativeVideoGLESImport::isSupported(EGLDisplay display, bool requireESSL3) {
     if (display == EGL_NO_DISPLAY || eglGetNativeClientBufferANDROID == nullptr
@@ -70,7 +480,10 @@ bool NativeVideoGLESImport::isSupported(EGLDisplay display, bool requireESSL3) {
 }
 
 bool NativeVideoGLESImport::validateHardwareBuffer(const ExternalVideoFrame &frame) {
-    if (!frame.isValid()) return false;
+    if (!frame.isValid()
+        || frame.sourceType != ExternalVideoFrameSource::ANDROID_HARDWARE_BUFFER) {
+        return false;
+    }
     AHardwareBuffer_Desc desc{};
     AHardwareBuffer_describe(static_cast<AHardwareBuffer *>(frame.source), &desc);
     return desc.width > 0 && desc.height > 0
@@ -148,7 +561,7 @@ std::shared_ptr<NativeVideoGLESFrameSync> NativeVideoGLESFrameSync::create(
     EGLDisplay display,
     std::shared_ptr<NativeVideoGLESImport> imported,
     std::shared_ptr<const void> lifetime) {
-    if (display == EGL_NO_DISPLAY || !imported || !lifetime
+    if (display == EGL_NO_DISPLAY || !lifetime
         || eglCreateSyncKHR == nullptr || eglDestroySyncKHR == nullptr
         || eglClientWaitSyncKHR == nullptr || eglQueryString == nullptr
         || !hasExtension(eglQueryString(display, EGL_EXTENSIONS), "EGL_KHR_fence_sync")) {

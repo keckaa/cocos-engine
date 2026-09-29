@@ -909,11 +909,19 @@ struct Rect {
     EXPOSE_COPY_FN(Rect)
 };
 
+enum class ExternalVideoFrameSource : uint8_t {
+    ANDROID_HARDWARE_BUFFER,
+    ANDROID_SURFACE_TEXTURE,
+    IOS_PIXEL_BUFFER,
+};
+
 struct ExternalVideoFrame {
     void *source{nullptr};
     uint32_t allocationWidth{0};
     uint32_t allocationHeight{0};
     Rect visibleRect;
+    ExternalVideoFrameSource sourceType{ExternalVideoFrameSource::ANDROID_HARDWARE_BUFFER};
+    uint64_t sequence{0};
 
     bool isValid() const {
         if (source == nullptr || allocationWidth == 0 || allocationHeight == 0

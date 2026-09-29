@@ -154,12 +154,13 @@ public:
     }
 
     bool draw(GLES2Device *device, const ExternalVideoFrame &frame,
-              const NativeVideoGLESImport &imported,
-              GLES2GPUTexture *target) {
+              GLuint sourceTexture, uint32_t sourceWidth, uint32_t sourceHeight,
+              const float *textureTransform, GLES2GPUTexture *target) {
         if (target == nullptr || target->format != Format::RGBA8
             || !hasFlag(target->usage, TextureUsageBit::COLOR_ATTACHMENT)
-            || imported.width() != frame.allocationWidth
-            || imported.height() != frame.allocationHeight
+            || sourceTexture == 0
+            || sourceWidth != frame.allocationWidth
+            || sourceHeight != frame.allocationHeight
             || frame.visibleRect.width != target->width
             || frame.visibleRect.height != target->height) {
             return false;
@@ -169,8 +170,8 @@ public:
         source.type = TextureType::TEX2D;
         source.format = Format::RGBA8;
         source.usage = TextureUsage::SAMPLED;
-        source.width = imported.width();
-        source.height = imported.height();
+        source.width = sourceWidth;
+        source.height = sourceHeight;
         source.depth = 1;
         source.size = source.width * source.height * 4U;
         source.arrayLayer = 1;
@@ -178,23 +179,39 @@ public:
         source.samples = SampleCount::X1;
         source.flags = TextureFlagBit::EXTERNAL_OES;
         source.glTarget = GL_TEXTURE_EXTERNAL_OES;
-        source.glTexture = imported.texture();
+        source.glTexture = sourceTexture;
         source.isPowerOf2 = math::isPowerOfTwo(source.width)
             && math::isPowerOfTwo(source.height);
         source.memoryAllocated = false;
 
         device->context()->makeCurrent();
-        const float left = static_cast<float>(frame.visibleRect.x) / frame.allocationWidth;
-        const float top = static_cast<float>(frame.visibleRect.y) / frame.allocationHeight;
-        const float right = static_cast<float>(frame.visibleRect.x + frame.visibleRect.width)
-            / frame.allocationWidth;
-        const float bottom = static_cast<float>(frame.visibleRect.y + frame.visibleRect.height)
-            / frame.allocationHeight;
+        // SurfaceTexture's producer transform already includes decoder crop and orientation.
+        // Applying visibleRect UV normalization again would crop padded frames twice.
+        const float left = textureTransform == nullptr
+            ? static_cast<float>(frame.visibleRect.x) / frame.allocationWidth : 0.F;
+        const float top = textureTransform == nullptr
+            ? static_cast<float>(frame.visibleRect.y) / frame.allocationHeight : 0.F;
+        const float right = textureTransform == nullptr
+            ? static_cast<float>(frame.visibleRect.x + frame.visibleRect.width)
+                / frame.allocationWidth
+            : 1.F;
+        const float bottom = textureTransform == nullptr
+            ? static_cast<float>(frame.visibleRect.y + frame.visibleRect.height)
+                / frame.allocationHeight
+            : 1.F;
+        const auto transformU = [textureTransform](float u, float v) {
+            return textureTransform == nullptr
+                ? u : textureTransform[0] * u + textureTransform[4] * v + textureTransform[12];
+        };
+        const auto transformV = [textureTransform](float u, float v) {
+            return textureTransform == nullptr
+                ? v : textureTransform[1] * u + textureTransform[5] * v + textureTransform[13];
+        };
         const float vertices[]{
-            -1.F, -1.F, left,  top,
-             1.F, -1.F, right, top,
-            -1.F,  1.F, left,  bottom,
-             1.F,  1.F, right, bottom,
+            -1.F, -1.F, transformU(left, top), transformV(left, top),
+             1.F, -1.F, transformU(right, top), transformV(right, top),
+            -1.F,  1.F, transformU(left, bottom), transformV(left, bottom),
+             1.F,  1.F, transformU(right, bottom), transformV(right, bottom),
         };
         cmdFuncGLES2UpdateBuffer(device, &_gpuVertexBuffer, vertices, 0, sizeof(vertices));
         auto *cache = device->stateCache();
@@ -566,10 +583,38 @@ void GLES2Device::present() {
 bool GLES2Device::validateExternalVideoFrame(const ExternalVideoFrame &frame) {
 #if CC_PLATFORM == CC_PLATFORM_ANDROID
     context()->makeCurrent();
-    return NativeVideoGLESImport::isSupported(context()->eglDisplay, false)
+    if (frame.sourceType == ExternalVideoFrameSource::ANDROID_SURFACE_TEXTURE) {
+        auto *surfaceTexture = static_cast<NativeVideoSurfaceTexture *>(frame.source);
+        return surfaceTexture != nullptr && surfaceTexture->isValid()
+            && surfaceTexture->width() == frame.allocationWidth
+            && surfaceTexture->height() == frame.allocationHeight
+            && NativeVideoSurfaceTexture::isSupported(false);
+    }
+    return frame.sourceType == ExternalVideoFrameSource::ANDROID_HARDWARE_BUFFER
+        && NativeVideoGLESImport::isSupported(context()->eglDisplay, false)
         && NativeVideoGLESImport::validateHardwareBuffer(frame);
 #else
     std::ignore = frame;
+    return false;
+#endif
+}
+
+bool GLES2Device::consumeExternalVideoFrame(
+    const ExternalVideoFrame &frame, std::shared_ptr<const void> lifetime) {
+#if CC_PLATFORM == CC_PLATFORM_ANDROID
+    std::ignore = lifetime;
+    context()->makeCurrent();
+    if (frame.sourceType != ExternalVideoFrameSource::ANDROID_SURFACE_TEXTURE) return false;
+    auto *surfaceTexture = static_cast<NativeVideoSurfaceTexture *>(frame.source);
+    if (surfaceTexture == nullptr) return false;
+    const bool succeeded = frame.sequence != 0
+        && validateExternalVideoFrame(frame)
+        && surfaceTexture->updateTexture(frame.sequence);
+    surfaceTexture->completeUpdate(frame.sequence, succeeded);
+    return succeeded;
+#else
+    std::ignore = frame;
+    std::ignore = lifetime;
     return false;
 #endif
 }
@@ -627,35 +672,42 @@ bool GLES2Device::blitExternalVideoFrame(const ExternalVideoFrame &frame, Textur
     const double retireMs = nativeVideoElapsedMs(retireStartedAt, NativeVideoPerfClock::now());
 
     const auto importStartedAt = NativeVideoPerfClock::now();
-    auto *hardwareBuffer = static_cast<AHardwareBuffer *>(frame.source);
     std::shared_ptr<NativeVideoGLESImport> imported;
-    for (const auto &candidate : state.imports) {
-        if (candidate->hardwareBuffer() == hardwareBuffer) {
-            imported = candidate;
-            break;
+    NativeVideoSurfaceTexture *surfaceTexture = nullptr;
+    if (frame.sourceType == ExternalVideoFrameSource::ANDROID_HARDWARE_BUFFER) {
+        auto *hardwareBuffer = static_cast<AHardwareBuffer *>(frame.source);
+        for (const auto &candidate : state.imports) {
+            if (candidate->hardwareBuffer() == hardwareBuffer) {
+                imported = candidate;
+                break;
+            }
         }
-    }
-    if (imported) {
-        ++state.importCacheHits;
-    } else {
-        ++state.importCacheMisses;
-        imported = NativeVideoGLESImport::create(context()->eglDisplay, hardwareBuffer);
-        if (!imported) return false;
-        constexpr size_t MAX_IMPORTED_VIDEO_BUFFERS = 32;
-        if (state.imports.size() < MAX_IMPORTED_VIDEO_BUFFERS) {
-            state.imports.push_back(imported);
+        if (imported) {
+            ++state.importCacheHits;
         } else {
-            auto idle = std::find_if(
-                state.imports.begin(), state.imports.end(),
-                [](const auto &candidate) { return candidate.use_count() == 1; });
-            if (idle != state.imports.end()) *idle = imported;
+            ++state.importCacheMisses;
+            imported = NativeVideoGLESImport::create(context()->eglDisplay, hardwareBuffer);
+            if (!imported) return false;
+            constexpr size_t MAX_IMPORTED_VIDEO_BUFFERS = 32;
+            if (state.imports.size() < MAX_IMPORTED_VIDEO_BUFFERS) {
+                state.imports.push_back(imported);
+            } else {
+                auto idle = std::find_if(
+                    state.imports.begin(), state.imports.end(),
+                    [](const auto &candidate) { return candidate.use_count() == 1; });
+                if (idle != state.imports.end()) *idle = imported;
+            }
+            if (state.importCacheMisses <= 3 || state.importCacheMisses % 120 == 0) {
+                CC_LOG_INFO("[NativeVideoGPU] GLES2 import cache miss buffer=%p size=%zu hits=%llu misses=%llu",
+                            frame.source, state.imports.size(),
+                            static_cast<unsigned long long>(state.importCacheHits),
+                            static_cast<unsigned long long>(state.importCacheMisses));
+            }
         }
-        if (state.importCacheMisses <= 3 || state.importCacheMisses % 120 == 0) {
-            CC_LOG_INFO("[NativeVideoGPU] GLES2 import cache miss buffer=%p size=%zu hits=%llu misses=%llu",
-                        frame.source, state.imports.size(),
-                        static_cast<unsigned long long>(state.importCacheHits),
-                        static_cast<unsigned long long>(state.importCacheMisses));
-        }
+    } else {
+        surfaceTexture = static_cast<NativeVideoSurfaceTexture *>(frame.source);
+        if (surfaceTexture == nullptr
+            || surfaceTexture->textureSequence() < frame.sequence) return false;
     }
     const double importMs = nativeVideoElapsedMs(importStartedAt, NativeVideoPerfClock::now());
 
@@ -668,7 +720,12 @@ bool GLES2Device::blitExternalVideoFrame(const ExternalVideoFrame &frame, Textur
         }
     }
     auto *glesTarget = static_cast<GLES2Texture *>(target)->gpuTexture();
-    const bool result = state.blitter->draw(this, frame, *imported, glesTarget);
+    const GLuint sourceTexture = imported ? imported->texture() : surfaceTexture->texture();
+    const uint32_t sourceWidth = imported ? imported->width() : surfaceTexture->width();
+    const uint32_t sourceHeight = imported ? imported->height() : surfaceTexture->height();
+    const float *textureTransform = imported ? nullptr : surfaceTexture->transform().data();
+    const bool result = state.blitter->draw(
+        this, frame, sourceTexture, sourceWidth, sourceHeight, textureTransform, glesTarget);
     const double drawMs = nativeVideoElapsedMs(drawStartedAt, NativeVideoPerfClock::now());
     const auto fenceStartedAt = NativeVideoPerfClock::now();
     if (result) {
@@ -718,8 +775,35 @@ bool GLES2Device::queueExternalVideoBufferRetirement(void *source) {
 #endif
 }
 
+bool GLES2Device::destroyExternalVideoFrameSource(
+    ExternalVideoFrameSource sourceType, void *source) {
+#if CC_PLATFORM == CC_PLATFORM_ANDROID
+    if (sourceType != ExternalVideoFrameSource::ANDROID_SURFACE_TEXTURE
+        || source == nullptr) return false;
+    context()->makeCurrent();
+    delete static_cast<NativeVideoSurfaceTexture *>(source);
+    return true;
+#else
+    std::ignore = sourceType;
+    std::ignore = source;
+    return false;
+#endif
+}
+
 void GLES2Device::releaseExternalVideoFrameTarget(Texture *target) {
+#if CC_PLATFORM == CC_PLATFORM_ANDROID
     std::ignore = target;
+    if (!_nativeVideoGLESState) return;
+    context()->makeCurrent();
+    bool syncFailed = false;
+    for (const auto &frame : _nativeVideoGLESState->inFlightFrames) {
+        if (!frame->wait()) syncFailed = true;
+    }
+    if (syncFailed) glFinish();
+    _nativeVideoGLESState->inFlightFrames.clear();
+#else
+    std::ignore = target;
+#endif
 }
 
 void GLES2Device::bindContext(bool bound) {

@@ -979,7 +979,8 @@ struct CCVKDevice::NativeVideoVulkanState {
 };
 
 bool CCVKDevice::validateAndroidHardwareBuffer(const ExternalVideoFrame &frame) {
-    return processAndroidHardwareBufferLegacy(frame, nullptr, nullptr);
+    return frame.sourceType == ExternalVideoFrameSource::ANDROID_HARDWARE_BUFFER
+        && processAndroidHardwareBufferLegacy(frame, nullptr, nullptr);
 }
 
 bool CCVKDevice::validateExternalVideoFrame(const ExternalVideoFrame &frame) {
@@ -1117,6 +1118,7 @@ void CCVKDevice::synchronizeAndroidVideoInFlight() {
 bool CCVKDevice::processAndroidHardwareBuffer(const ExternalVideoFrame &frame, Texture *target,
                                               std::shared_ptr<const void> lifetime) {
     if (!frame.isValid()
+        || frame.sourceType != ExternalVideoFrameSource::ANDROID_HARDWARE_BUFFER
         || target == nullptr
         || !checkExtension(VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME)
         || vkGetAndroidHardwareBufferPropertiesANDROID == nullptr) {

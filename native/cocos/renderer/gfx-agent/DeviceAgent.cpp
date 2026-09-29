@@ -603,8 +603,40 @@ bool DeviceAgent::blitExternalVideoFrame(const ExternalVideoFrame &frame, Textur
     return result;
 }
 
+bool DeviceAgent::consumeExternalVideoFrame(const ExternalVideoFrame &frame,
+                                            std::shared_ptr<const void> lifetime) {
+    if (!frame.isValid() || !_mainMessageQueue) return false;
+    ENQUEUE_MESSAGE_3(
+        _mainMessageQueue, DeviceConsumeExternalVideoFrame,
+        actor, getActor(),
+        frame, frame,
+        lifetime, lifetime,
+        {
+            actor->consumeExternalVideoFrame(frame, std::move(lifetime));
+        });
+    _mainMessageQueue->kick();
+    return true;
+}
+
 bool DeviceAgent::queueExternalVideoBufferRetirement(void *source) {
     return source != nullptr && getActor()->queueExternalVideoBufferRetirement(source);
+}
+
+bool DeviceAgent::destroyExternalVideoFrameSource(
+    ExternalVideoFrameSource sourceType, void *source) {
+    if (source == nullptr) return false;
+    bool result = false;
+    ENQUEUE_MESSAGE_4(
+        _mainMessageQueue, DeviceDestroyExternalVideoFrameSource,
+        actor, getActor(),
+        sourceType, sourceType,
+        source, source,
+        result, &result,
+        {
+            *result = actor->destroyExternalVideoFrameSource(sourceType, source);
+        });
+    _mainMessageQueue->kickAndWait();
+    return result;
 }
 
 void DeviceAgent::releaseExternalVideoFrameTarget(Texture *dstTexture) {

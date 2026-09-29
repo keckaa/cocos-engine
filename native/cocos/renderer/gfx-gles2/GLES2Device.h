@@ -68,9 +68,12 @@ public:
     void acquire(Swapchain *const *swapchains, uint32_t count) override;
     void present() override;
     bool validateExternalVideoFrame(const ExternalVideoFrame &frame) override;
+    bool consumeExternalVideoFrame(const ExternalVideoFrame &frame,
+                                   std::shared_ptr<const void> lifetime = nullptr) override;
     bool blitExternalVideoFrame(const ExternalVideoFrame &frame, Texture *target,
                                 std::shared_ptr<const void> lifetime = nullptr) override;
     bool queueExternalVideoBufferRetirement(void *source) override;
+    bool destroyExternalVideoFrameSource(ExternalVideoFrameSource sourceType, void *source) override;
     void releaseExternalVideoFrameTarget(Texture *target) override;
 
     inline const GLESBindingMapping &bindingMappings() const { return _bindingMappings; }

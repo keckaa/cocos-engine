@@ -95,9 +95,12 @@ public:
     void copyTextureToBuffers(Texture *src, uint8_t *const *buffers, const BufferTextureCopy *region, uint32_t count) override;
     bool blitTexture(Texture *src, Texture *dst, const TextureBlit *regions, uint32_t count, Filter filter) override;
     bool validateExternalVideoFrame(const ExternalVideoFrame &frame) override;
+    bool consumeExternalVideoFrame(const ExternalVideoFrame &frame,
+                                   std::shared_ptr<const void> lifetime = nullptr) override;
     bool blitExternalVideoFrame(const ExternalVideoFrame &frame, Texture *dst,
                                 std::shared_ptr<const void> lifetime = nullptr) override;
     bool queueExternalVideoBufferRetirement(void *source) override;
+    bool destroyExternalVideoFrameSource(ExternalVideoFrameSource sourceType, void *source) override;
     void releaseExternalVideoFrameTarget(Texture *dst) override;
     void flushCommands(CommandBuffer *const *cmdBuffs, uint32_t count) override;
     void getQueryPoolResults(QueryPool *queryPool) override;

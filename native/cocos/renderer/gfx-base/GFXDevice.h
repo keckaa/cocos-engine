@@ -100,11 +100,14 @@ public:
     virtual void copyTextureToBuffers(Texture *src, uint8_t *const *buffers, const BufferTextureCopy *region, uint32_t count) = 0;
     virtual bool blitTexture(Texture *src, Texture *dst, const TextureBlit *regions, uint32_t count, Filter filter);
     virtual bool validateExternalVideoFrame(const ExternalVideoFrame &frame);
+    virtual bool consumeExternalVideoFrame(const ExternalVideoFrame &frame,
+                                           std::shared_ptr<const void> lifetime = nullptr);
     virtual bool blitExternalVideoFrame(const ExternalVideoFrame &frame, Texture *dst,
                                         std::shared_ptr<const void> lifetime = nullptr);
     // Takes ownership of one AHardwareBuffer reference and retires it on the
     // render/device thread after all in-flight GPU work has completed.
     virtual bool queueExternalVideoBufferRetirement(void *source);
+    virtual bool destroyExternalVideoFrameSource(ExternalVideoFrameSource sourceType, void *source);
     virtual void releaseExternalVideoFrameTarget(Texture *dst);
     virtual void getQueryPoolResults(QueryPool *queryPool) = 0;
 

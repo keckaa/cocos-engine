@@ -30,14 +30,89 @@
 #if CC_PLATFORM == CC_PLATFORM_ANDROID
 
     #include <android/hardware_buffer.h>
+    #include <android/native_window.h>
 
+    #include <array>
+    #include <atomic>
+    #include <condition_variable>
     #include <memory>
+    #include <mutex>
 
     #include "eglw.h"
     #include "gles2w.h"
 
 namespace cc {
 namespace gfx {
+
+enum class NativeVideoSurfaceTextureUpdateStatus : uint8_t {
+    PENDING,
+    SUCCEEDED,
+    FAILED,
+};
+
+struct NativeVideoSurfaceTexturePoolDiagnostics {
+    uint32_t active{0};
+    uint32_t idle{0};
+    uint32_t peak{0};
+    uint64_t created{0};
+    uint64_t reused{0};
+};
+
+class NativeVideoSurfaceTexturePool;
+
+class NativeVideoSurfaceTexture final
+: public std::enable_shared_from_this<NativeVideoSurfaceTexture> {
+public:
+    static std::shared_ptr<NativeVideoSurfaceTexture> create(uint32_t width, uint32_t height);
+
+    ~NativeVideoSurfaceTexture();
+
+    ANativeWindow *nativeWindow() const { return _window; }
+    uint32_t width() const { return _width.load(std::memory_order_acquire); }
+    uint32_t height() const { return _height.load(std::memory_order_acquire); }
+    GLuint texture() const { return _texture; }
+    const std::array<float, 16> &transform() const { return _transform; }
+    int64_t timestampNs() const { return _timestampNs; }
+    uint64_t textureSequence() const { return _textureSequence.load(std::memory_order_acquire); }
+    int64_t producerSequenceBaseline() const {
+        return _producerSequenceBaseline.load(std::memory_order_acquire);
+    }
+
+    bool isValid() const;
+    static bool isSupported(bool requireESSL3);
+    static NativeVideoSurfaceTexturePoolDiagnostics poolDiagnostics();
+    bool adoptProducerAllocation(uint32_t width, uint32_t height);
+    bool awaitFrameAfter(int64_t sequence, int32_t timeoutMs, int64_t *producedSequence) const;
+    bool requestUpdate(const ExternalVideoFrame &frame);
+    NativeVideoSurfaceTextureUpdateStatus waitForUpdate(
+        uint64_t sequence, int32_t timeoutMs) const;
+    void completeUpdate(uint64_t sequence, bool succeeded);
+    bool updateTexture(uint64_t sequence);
+
+private:
+    friend class NativeVideoSurfaceTexturePool;
+
+    NativeVideoSurfaceTexture() = default;
+
+    bool initialize(uint32_t width, uint32_t height);
+    bool prepareForReuse(uint32_t width, uint32_t height);
+    NativeVideoSurfaceTextureUpdateStatus updateStatusLocked(uint64_t sequence) const;
+
+    void *_javaObject{nullptr};
+    ANativeWindow *_window{nullptr};
+    GLuint _texture{0};
+    std::atomic<uint32_t> _width{0};
+    std::atomic<uint32_t> _height{0};
+    int64_t _timestampNs{-1};
+    std::atomic<uint64_t> _textureSequence{0};
+    std::atomic<int64_t> _producerSequenceBaseline{0};
+    std::array<float, 16> _transform{};
+    mutable std::mutex _updateMutex;
+    mutable std::condition_variable _updateCondition;
+    uint64_t _requestedSequence{0};
+    uint64_t _completedSequence{0};
+    uint64_t _failedSequence{0};
+};
 
 class NativeVideoGLESImport final {
 public:

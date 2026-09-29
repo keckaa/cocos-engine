@@ -110,6 +110,13 @@ bool Device::validateExternalVideoFrame(const ExternalVideoFrame &frame) {
     return false;
 }
 
+bool Device::consumeExternalVideoFrame(const ExternalVideoFrame &frame,
+                                       std::shared_ptr<const void> lifetime) {
+    std::ignore = frame;
+    std::ignore = lifetime;
+    return false;
+}
+
 bool Device::blitExternalVideoFrame(const ExternalVideoFrame &frame, Texture *dst,
                                     std::shared_ptr<const void> lifetime) {
     std::ignore = frame;
@@ -119,6 +126,12 @@ bool Device::blitExternalVideoFrame(const ExternalVideoFrame &frame, Texture *ds
 }
 
 bool Device::queueExternalVideoBufferRetirement(void *source) {
+    std::ignore = source;
+    return false;
+}
+
+bool Device::destroyExternalVideoFrameSource(ExternalVideoFrameSource sourceType, void *source) {
+    std::ignore = sourceType;
     std::ignore = source;
     return false;
 }

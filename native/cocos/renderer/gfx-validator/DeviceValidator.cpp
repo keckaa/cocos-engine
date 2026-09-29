@@ -334,6 +334,12 @@ bool DeviceValidator::validateExternalVideoFrame(const ExternalVideoFrame &frame
     return frame.isValid() && _actor->validateExternalVideoFrame(frame);
 }
 
+bool DeviceValidator::consumeExternalVideoFrame(
+    const ExternalVideoFrame &frame, std::shared_ptr<const void> lifetime) {
+    return frame.isValid()
+        && _actor->consumeExternalVideoFrame(frame, std::move(lifetime));
+}
+
 bool DeviceValidator::blitExternalVideoFrame(const ExternalVideoFrame &frame, Texture *dst,
                                               std::shared_ptr<const void> lifetime) {
     if (!frame.isValid() || dst == nullptr) {
@@ -351,6 +357,12 @@ bool DeviceValidator::blitExternalVideoFrame(const ExternalVideoFrame &frame, Te
 
 bool DeviceValidator::queueExternalVideoBufferRetirement(void *source) {
     return source != nullptr && _actor->queueExternalVideoBufferRetirement(source);
+}
+
+bool DeviceValidator::destroyExternalVideoFrameSource(
+    ExternalVideoFrameSource sourceType, void *source) {
+    return source != nullptr
+        && _actor->destroyExternalVideoFrameSource(sourceType, source);
 }
 
 void DeviceValidator::releaseExternalVideoFrameTarget(Texture *dst) {
