@@ -81,6 +81,7 @@ public:
     bool isValid() const;
     static bool isSupported(bool requireESSL3);
     static NativeVideoSurfaceTexturePoolDiagnostics poolDiagnostics();
+    bool prepareForReuse(uint32_t width, uint32_t height);
     bool adoptProducerAllocation(uint32_t width, uint32_t height);
     bool awaitFrameAfter(int64_t sequence, int32_t timeoutMs, int64_t *producedSequence) const;
     bool requestUpdate(const ExternalVideoFrame &frame);
@@ -95,7 +96,6 @@ private:
     NativeVideoSurfaceTexture() = default;
 
     bool initialize(uint32_t width, uint32_t height);
-    bool prepareForReuse(uint32_t width, uint32_t height);
     NativeVideoSurfaceTextureUpdateStatus updateStatusLocked(uint64_t sequence) const;
 
     void *_javaObject{nullptr};
