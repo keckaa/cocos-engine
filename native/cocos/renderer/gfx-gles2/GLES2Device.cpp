@@ -371,6 +371,9 @@ bool GLES2Device::doInit(const DeviceInfo & /*info*/) {
         destroy();
         return false;
     };
+#if CC_PLATFORM == CC_PLATFORM_ANDROID
+    NativeVideoSurfaceTexture::initializePresentationTracking();
+#endif
 
     _bindingMappings.blockOffsets.resize(_bindingMappingInfo.setIndices.size());
     _bindingMappings.samplerTextureOffsets.resize(_bindingMappingInfo.setIndices.size());
@@ -603,10 +606,14 @@ bool GLES2Device::consumeExternalVideoFrame(
     const ExternalVideoFrame &frame, std::shared_ptr<const void> lifetime) {
 #if CC_PLATFORM == CC_PLATFORM_ANDROID
     std::ignore = lifetime;
-    context()->makeCurrent();
     if (frame.sourceType != ExternalVideoFrameSource::ANDROID_SURFACE_TEXTURE) return false;
     auto *surfaceTexture = static_cast<NativeVideoSurfaceTexture *>(frame.source);
     if (surfaceTexture == nullptr) return false;
+    if (!NativeVideoSurfaceTexture::isPresentationAvailable()) {
+        surfaceTexture->suspendUpdate(frame.sequence);
+        return true;
+    }
+    context()->makeCurrent();
     const bool succeeded = frame.sequence != 0
         && validateExternalVideoFrame(frame)
         && surfaceTexture->updateTexture(frame.sequence);

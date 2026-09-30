@@ -47,6 +47,7 @@ namespace gfx {
 enum class NativeVideoSurfaceTextureUpdateStatus : uint8_t {
     PENDING,
     SUCCEEDED,
+    SUSPENDED,
     FAILED,
 };
 
@@ -80,6 +81,9 @@ public:
 
     bool isValid() const;
     static bool isSupported(bool requireESSL3);
+    static void initializePresentationTracking();
+    static bool isPresentationAvailable();
+    static bool waitForPresentationAvailable(int32_t timeoutMs);
     static NativeVideoSurfaceTexturePoolDiagnostics poolDiagnostics();
     bool prepareForReuse(uint32_t width, uint32_t height);
     bool adoptProducerAllocation(uint32_t width, uint32_t height);
@@ -88,6 +92,7 @@ public:
     NativeVideoSurfaceTextureUpdateStatus waitForUpdate(
         uint64_t sequence, int32_t timeoutMs) const;
     void completeUpdate(uint64_t sequence, bool succeeded);
+    void suspendUpdate(uint64_t sequence);
     bool updateTexture(uint64_t sequence);
 
 private:
@@ -111,6 +116,7 @@ private:
     mutable std::condition_variable _updateCondition;
     uint64_t _requestedSequence{0};
     uint64_t _completedSequence{0};
+    uint64_t _suspendedSequence{0};
     uint64_t _failedSequence{0};
 };
 

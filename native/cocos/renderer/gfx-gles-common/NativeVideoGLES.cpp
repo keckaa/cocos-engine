@@ -38,6 +38,8 @@
     #include "base/Log.h"
     #include "base/Scheduler.h"
     #include "engine/BaseEngine.h"
+    #include "engine/EngineEvents.h"
+    #include "platform/interfaces/modules/ISystemWindow.h"
     #include "renderer/gfx-base/GFXDevice.h"
     #include "platform/java/jni/JniHelper.h"
 
@@ -72,6 +74,54 @@ bool clearJniException(JNIEnv *env, const char *action) {
     CC_LOG_ERROR("[NativeVideoGPU] SurfaceTexture JNI exception action=%s", action);
     return true;
 }
+
+class NativeVideoPresentationGate final {
+public:
+    static NativeVideoPresentationGate &instance() {
+        // The listeners must outlive every pooled SurfaceTexture transport.
+        static auto *gate = new NativeVideoPresentationGate();
+        return *gate;
+    }
+
+    bool isAvailable() const {
+        return _available.load(std::memory_order_acquire);
+    }
+
+    bool waitUntilAvailable(int32_t timeoutMs) {
+        if (timeoutMs < 0) return false;
+        if (isAvailable()) return true;
+        std::unique_lock<std::mutex> lock(_mutex);
+        if (timeoutMs == 0) return isAvailable();
+        _condition.wait_for(lock, std::chrono::milliseconds(timeoutMs), [this]() {
+            return isAvailable();
+        });
+        return isAvailable();
+    }
+
+private:
+    NativeVideoPresentationGate() {
+        _windowDestroyListener.bind([this](uint32_t windowId) {
+            if (windowId != ISystemWindow::mainWindowId) return;
+            _available.store(false, std::memory_order_release);
+            _condition.notify_all();
+            CC_LOG_INFO("[NativeVideoGPU] SurfaceTexture presentation suspended window=%u",
+                        windowId);
+        });
+        _windowRecreatedListener.bind([this](uint32_t windowId) {
+            if (windowId != ISystemWindow::mainWindowId) return;
+            _available.store(true, std::memory_order_release);
+            _condition.notify_all();
+            CC_LOG_INFO("[NativeVideoGPU] SurfaceTexture presentation resumed window=%u",
+                        windowId);
+        });
+    }
+
+    std::atomic<bool> _available{true};
+    std::mutex _mutex;
+    std::condition_variable _condition;
+    events::WindowDestroy::Listener _windowDestroyListener;
+    events::WindowRecreated::Listener _windowRecreatedListener;
+};
 
 } // namespace
 
@@ -186,6 +236,18 @@ NativeVideoSurfaceTexturePoolDiagnostics NativeVideoSurfaceTexture::poolDiagnost
     return NativeVideoSurfaceTexturePool::instance().diagnostics();
 }
 
+void NativeVideoSurfaceTexture::initializePresentationTracking() {
+    std::ignore = NativeVideoPresentationGate::instance();
+}
+
+bool NativeVideoSurfaceTexture::isPresentationAvailable() {
+    return NativeVideoPresentationGate::instance().isAvailable();
+}
+
+bool NativeVideoSurfaceTexture::waitForPresentationAvailable(int32_t timeoutMs) {
+    return NativeVideoPresentationGate::instance().waitUntilAvailable(timeoutMs);
+}
+
 bool NativeVideoSurfaceTexture::initialize(uint32_t width, uint32_t height) {
     JNIEnv *env = JniHelper::getEnv();
     if (env == nullptr) return false;
@@ -256,6 +318,7 @@ bool NativeVideoSurfaceTexture::prepareForReuse(uint32_t width, uint32_t height)
         const uint64_t sequence = baseline > 0 ? static_cast<uint64_t>(baseline) : 0;
         _requestedSequence = sequence;
         _completedSequence = sequence;
+        _suspendedSequence = sequence;
         _failedSequence = sequence;
     }
     return true;
@@ -341,8 +404,14 @@ bool NativeVideoSurfaceTexture::requestUpdate(const ExternalVideoFrame &frame) {
     }
     {
         std::lock_guard<std::mutex> lock(_updateMutex);
-        if (frame.sequence <= _requestedSequence) return true;
-        _requestedSequence = frame.sequence;
+        if (_completedSequence >= frame.sequence) return true;
+        if (_failedSequence >= frame.sequence) return false;
+        _requestedSequence = std::max(_requestedSequence, frame.sequence);
+        if (_suspendedSequence == frame.sequence) _suspendedSequence = 0;
+    }
+    if (!isPresentationAvailable()) {
+        suspendUpdate(frame.sequence);
+        return true;
     }
     const auto application = ApplicationManager::getInstance()->getCurrentApp();
     const auto engine = application ? application->getEngine() : nullptr;
@@ -355,6 +424,10 @@ bool NativeVideoSurfaceTexture::requestUpdate(const ExternalVideoFrame &frame) {
     }
     auto self = shared_from_this();
     scheduler->performFunctionInCocosThread([self, frame]() {
+        if (!NativeVideoSurfaceTexture::isPresentationAvailable()) {
+            self->suspendUpdate(frame.sequence);
+            return;
+        }
         auto *device = Device::getInstance();
         if (device == nullptr
             || !device->consumeExternalVideoFrame(frame, self)) {
@@ -371,6 +444,9 @@ NativeVideoSurfaceTextureUpdateStatus NativeVideoSurfaceTexture::updateStatusLoc
     }
     if (_failedSequence >= sequence) {
         return NativeVideoSurfaceTextureUpdateStatus::FAILED;
+    }
+    if (_suspendedSequence >= sequence) {
+        return NativeVideoSurfaceTextureUpdateStatus::SUSPENDED;
     }
     return NativeVideoSurfaceTextureUpdateStatus::PENDING;
 }
@@ -400,6 +476,16 @@ void NativeVideoSurfaceTexture::completeUpdate(uint64_t sequence, bool succeeded
         } else {
             _failedSequence = std::max(_failedSequence, sequence);
         }
+        if (_suspendedSequence <= sequence) _suspendedSequence = 0;
+    }
+    _updateCondition.notify_all();
+}
+
+void NativeVideoSurfaceTexture::suspendUpdate(uint64_t sequence) {
+    {
+        std::lock_guard<std::mutex> lock(_updateMutex);
+        if (_completedSequence >= sequence || _failedSequence >= sequence) return;
+        _suspendedSequence = std::max(_suspendedSequence, sequence);
     }
     _updateCondition.notify_all();
 }
