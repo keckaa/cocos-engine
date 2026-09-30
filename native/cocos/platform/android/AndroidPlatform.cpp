@@ -588,10 +588,12 @@ public:
             case APP_CMD_PAUSE:
                 _isActive = false;
                 CC_LOG_INFO("AndroidPlatform: APP_CMD_PAUSE");
+                events::WindowPresentationSuspended::broadcast(ISystemWindow::mainWindowId);
                 break;
             case APP_CMD_RESUME: {
                 _isActive = true;
                 CC_LOG_INFO("AndroidPlatform: APP_CMD_RESUME");
+                events::WindowPresentationResumed::broadcast(ISystemWindow::mainWindowId);
                 break;
             }
             case APP_CMD_DESTROY: {

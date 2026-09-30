@@ -237,9 +237,11 @@ void JniNativeGlue::engineHandleCmd(JniCommand cmd) {
             events::WindowDestroy::broadcast(ISystemWindow::mainWindowId);
         } break;
         case JniCommand::JNI_CMD_RESUME: {
+            events::WindowPresentationResumed::broadcast(ISystemWindow::mainWindowId);
             events::WindowChanged::broadcast(WindowEvent::Type::SHOW);
         } break;
         case JniCommand::JNI_CMD_PAUSE: {
+            events::WindowPresentationSuspended::broadcast(ISystemWindow::mainWindowId);
             events::WindowChanged::broadcast(WindowEvent::Type::HIDDEN);
         } break;
         case JniCommand::JNI_CMD_DESTROY: {

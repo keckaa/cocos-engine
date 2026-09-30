@@ -84,7 +84,8 @@ public:
     }
 
     bool isAvailable() const {
-        return _available.load(std::memory_order_acquire);
+        return _appActive.load(std::memory_order_acquire)
+            && _windowAvailable.load(std::memory_order_acquire);
     }
 
     bool waitUntilAvailable(int32_t timeoutMs) {
@@ -100,25 +101,42 @@ public:
 
 private:
     NativeVideoPresentationGate() {
+        _presentationSuspendedListener.bind([this](uint32_t windowId) {
+            if (windowId != ISystemWindow::mainWindowId) return;
+            _appActive.store(false, std::memory_order_release);
+            _condition.notify_all();
+            CC_LOG_INFO("[NativeVideoGPU] SurfaceTexture app presentation suspended window=%u",
+                        windowId);
+        });
+        _presentationResumedListener.bind([this](uint32_t windowId) {
+            if (windowId != ISystemWindow::mainWindowId) return;
+            _appActive.store(true, std::memory_order_release);
+            _condition.notify_all();
+            CC_LOG_INFO("[NativeVideoGPU] SurfaceTexture app presentation resumed window=%u",
+                        windowId);
+        });
         _windowDestroyListener.bind([this](uint32_t windowId) {
             if (windowId != ISystemWindow::mainWindowId) return;
-            _available.store(false, std::memory_order_release);
+            _windowAvailable.store(false, std::memory_order_release);
             _condition.notify_all();
             CC_LOG_INFO("[NativeVideoGPU] SurfaceTexture presentation suspended window=%u",
                         windowId);
         });
         _windowRecreatedListener.bind([this](uint32_t windowId) {
             if (windowId != ISystemWindow::mainWindowId) return;
-            _available.store(true, std::memory_order_release);
+            _windowAvailable.store(true, std::memory_order_release);
             _condition.notify_all();
             CC_LOG_INFO("[NativeVideoGPU] SurfaceTexture presentation resumed window=%u",
                         windowId);
         });
     }
 
-    std::atomic<bool> _available{true};
+    std::atomic<bool> _appActive{true};
+    std::atomic<bool> _windowAvailable{true};
     std::mutex _mutex;
     std::condition_variable _condition;
+    events::WindowPresentationSuspended::Listener _presentationSuspendedListener;
+    events::WindowPresentationResumed::Listener _presentationResumedListener;
     events::WindowDestroy::Listener _windowDestroyListener;
     events::WindowRecreated::Listener _windowRecreatedListener;
 };
