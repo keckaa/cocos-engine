@@ -1108,7 +1108,7 @@ export class Label extends UIRenderer {
         mat.setProperty('textEnd', this._textGradientEnd);
         mat.setProperty('outlineBegin', this._outlineGradientBegin);
         mat.setProperty('outlineEnd', this._outlineGradientEnd);
-        mat.setProperty('textSolid', this.color);
+        mat.setProperty('textSolid', this._color);
         mat.setProperty('outlineSolid', this._outlineColor);
         mat.setProperty('lineInfo', this._gradientLineInfo);
         mat.setProperty('spanInfo', this._gradientSpanInfo);
