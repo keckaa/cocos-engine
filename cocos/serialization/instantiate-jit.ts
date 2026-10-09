@@ -25,8 +25,8 @@
 
 // Some helper methods for compile instantiation code
 
-import { TEST } from 'internal:constants';
-import { CCClass, isCCClassOrFastDefined, js, CCObjectFlags, isCCObject, cclegacy, flattenCodeArray } from '../core';
+import { EDITOR, TEST } from 'internal:constants';
+import { CCClass, isCCClassOrFastDefined, js, CCObjectFlags, isCCObject, cclegacy, flattenCodeArray, getEditorSerializationProperties } from '../core';
 
 const Destroyed = CCObjectFlags.Destroyed;
 const PersistentMask = CCObjectFlags.PersistentMask;
@@ -301,9 +301,10 @@ class Parser {
     public enumerateCCClass (codeArray, obj, klass): void {
         const props = klass.__values__;
         const attrs = CCClass.Attr.getClassAttrs(klass);
+        const authored = EDITOR ? getEditorSerializationProperties(obj) : undefined;
         for (let p = 0; p < props.length; p++) {
             const key = props[p];
-            const val = obj[key];
+            const val = authored && Object.prototype.hasOwnProperty.call(authored, key) ? authored[key] : obj[key];
             let defaultValue = attrs[key + DEFAULT];
             if (equalsToDefault(defaultValue, val)) {
                 continue;

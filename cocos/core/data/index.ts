@@ -32,7 +32,7 @@ export { CCObject, CCObjectFlags } from './object';
 export { CCInteger, CCFloat, CCBoolean, CCString } from './utils/attribute';
 export { CompactValueTypeArray } from './utils/compact-value-type-array';
 export { editorExtrasTag } from './editor-extras-tag';
-export { deserializeTag, serializeTag } from './custom-serializable';
+export { deserializeTag, serializeTag, editorSerializationTag, getEditorSerializationProperties } from './custom-serializable';
 export type {
     SerializationInput,
     SerializationOutput,

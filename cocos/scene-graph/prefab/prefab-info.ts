@@ -24,7 +24,8 @@
 
 import { ccclass, serializable, editable, type } from 'cc.decorator';
 import { EDITOR } from 'internal:constants';
-import { cclegacy } from '../../core';
+import { cclegacy, editorSerializationTag, getEditorSerializationProperties, serializeTag } from '../../core';
+import type { SerializationOutput } from '../../core';
 import { Prefab } from './prefab';
 import { CCObject, CCString } from '../../core/data';
 import { Component } from '../component';
@@ -186,6 +187,48 @@ export class PrefabInstance {
      * @internal
      */
     public expanded = false;
+
+    public [editorSerializationTag] (): Record<string, unknown> | undefined {
+        if (!EDITOR) return undefined;
+        let changed = false;
+        const propertyOverrides = this.propertyOverrides.map((override) => {
+            const localID = override.targetInfo?.localID;
+            if (!localID || !override.propertyPath.length) return override;
+            let target: any = this.targetMap;
+            for (const id of localID) target = target?.[id];
+            if (!target) return override;
+            const authored = getEditorSerializationProperties(target as object);
+            const path = override.propertyPath;
+            if (!authored || !Object.prototype.hasOwnProperty.call(authored, path[0])) return override;
+            let value: any = authored[path[0]];
+            for (let i = 1; i < path.length; ++i) {
+                if (value == null) return override;
+                value = value[path[i]];
+            }
+            const projected = new PropertyOverrideInfo();
+            projected.targetInfo = override.targetInfo;
+            projected.propertyPath = override.propertyPath;
+            projected.value = value;
+            changed = true;
+            return projected;
+        });
+        return changed ? { propertyOverrides } : undefined;
+    }
+
+    public [serializeTag] (output: SerializationOutput): void {
+        const authored = EDITOR ? this[editorSerializationTag]() : undefined;
+        if (!authored) {
+            output.writeThis();
+            return;
+        }
+        const live = this.propertyOverrides;
+        try {
+            this.propertyOverrides = authored.propertyOverrides as PropertyOverrideInfo[];
+            output.writeThis();
+        } finally {
+            this.propertyOverrides = live;
+        }
+    }
 
     // eslint-disable-next-line consistent-return
     public findPropertyOverride (localID: string[], propPath: string[]): Prefab._utils.PropertyOverrideInfo | null | undefined {

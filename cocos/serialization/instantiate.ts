@@ -23,7 +23,7 @@
  THE SOFTWARE.
 */
 
-import { DEV, JSB } from 'internal:constants';
+import { DEV, EDITOR, JSB } from 'internal:constants';
 import {
     CCObject,
     CCObjectFlags,
@@ -36,6 +36,7 @@ import {
     misc,
     cclegacy,
     editorExtrasTag,
+    getEditorSerializationProperties,
 } from '../core';
 import { Prefab } from '../scene-graph/prefab';
 import { Node } from '../scene-graph/node';
@@ -196,10 +197,11 @@ function doInstantiate (obj, parent?): any {
 
 function enumerateCCClass (klass, obj, clone, parent): void {
     const props = klass.__values__;
+    const authored = EDITOR ? getEditorSerializationProperties(obj) : undefined;
 
     for (let p = 0; p < props.length; p++) {
         const key = props[p];
-        const value = obj[key];
+        const value = authored && Object.prototype.hasOwnProperty.call(authored, key) ? authored[key] : obj[key];
         if (typeof value === 'object' && value) {
             const initValue = clone[key];
             if (initValue instanceof ValueType

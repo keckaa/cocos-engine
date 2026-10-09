@@ -22,6 +22,7 @@
  THE SOFTWARE.
 */
 
+import { EDITOR } from 'internal:constants';
 import { assertIsNonNullable, assertIsTrue } from './utils/asserts';
 
 /**
@@ -35,6 +36,22 @@ export const serializeTag = Symbol('[[Serialize]]');
  * @internal
  */
 export const deserializeTag = Symbol('[[Deserialize]]');
+
+/**
+ * Provides authored fields while an editor preview owns temporary live values.
+ * The provider is not cloned or serialized, and is ignored outside the editor.
+ * @internal
+ */
+export const editorSerializationTag = Symbol('[[EditorSerialization]]');
+
+/** @internal */
+export function getEditorSerializationProperties (target: object): Record<string, unknown> | undefined {
+    if (!EDITOR) return undefined;
+    const provider = (target as {
+        [editorSerializationTag]?: () => Record<string, unknown> | undefined;
+    })[editorSerializationTag];
+    return provider?.call(target);
+}
 
 export interface SerializationInput {
     /**
