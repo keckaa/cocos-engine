@@ -1126,7 +1126,7 @@ export class Node extends CCObject implements ISchedulable, CustomSerializable {
         const component = new constructor();
         component.node = (this as unknown as Node); // TODO: HACK here
         this._components.push(component);
-        if (EDITOR && EditorExtends.Node && EditorExtends.Component) {
+        if ((EDITOR || !!(globalThis as any).CC_CLI) && EditorExtends.Node && EditorExtends.Component) {
             const node = EditorExtends.Node.getNode(this._id);
             if (node) {
                 EditorExtends.Component.add(component._id, component);
@@ -1402,7 +1402,7 @@ export class Node extends CCObject implements ISchedulable, CustomSerializable {
             const i = this._components.indexOf(component);
             if (i !== -1) {
                 this._components.splice(i, 1);
-                if (EDITOR && EditorExtends.Component) {
+                if ((EDITOR || !!(globalThis as any).CC_CLI) && EditorExtends.Component) {
                     EditorExtends.Component.remove(component._id);
                 }
                 this.emit(NodeEventType.COMPONENT_REMOVED, component);
@@ -1464,7 +1464,8 @@ export class Node extends CCObject implements ISchedulable, CustomSerializable {
             }
         }
 
-        if (EDITOR) {
+        // 4.0 的 dev-cli 包在编译期把新节点登记进编辑器。3.8.8 没有 NODEJS，cocos-cli 用 CC_CLI。
+        if (EDITOR || !!(globalThis as any).CC_CLI) {
             const scene = (cclegacy.director as Director).getScene() as this | null;
             const inCurrentSceneBefore = oldParent && oldParent.isChildOf(scene);
             const inCurrentSceneNow = newParent && newParent.isChildOf(scene);
@@ -1497,7 +1498,7 @@ export class Node extends CCObject implements ISchedulable, CustomSerializable {
         // detach self and children from editor
         const parent = this._parent;
         const destroyByParent: boolean = (!!parent) && ((parent._objFlags & Destroying) !== 0);
-        if (!destroyByParent && EDITOR) {
+        if (!destroyByParent && (EDITOR || !!(globalThis as any).CC_CLI)) {
             // TODO: `_registerIfAttached` is injected property
             // issue: https://github.com/cocos/cocos-engine/issues/14643
             (this as any)._registerIfAttached!(false);

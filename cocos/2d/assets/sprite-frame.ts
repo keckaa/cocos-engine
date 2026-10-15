@@ -1200,7 +1200,8 @@ export class SpriteFrame extends Asset {
      * @deprecated since v3.5.0, this is an engine private interface that will be removed in the future.
      */
     public _serialize (ctxForExporting: any): any {
-        if (EDITOR || TEST) {
+        // 4.0 用 EDITOR || NODEJS 写出库文件。3.8.8 没有 NODEJS，cocos-cli 用 CC_CLI。
+        if (EDITOR || TEST || !!(globalThis as any).CC_CLI) {
             const rect = { x: this._rect.x, y: this._rect.y, width: this._rect.width, height: this._rect.height };
             const offset = { x: this._offset.x, y: this._offset.y };
             const originalSize = this._originalSize;

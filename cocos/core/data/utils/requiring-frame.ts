@@ -71,7 +71,8 @@ legacyCC._RF = {
     peek,
 };
 
-if (EDITOR) {
+// 4.0 这里是 EDITOR || NODEJS。3.8.8 没有 NODEJS 常量，cocos-cli 用 CC_CLI 打开 reset。
+if (EDITOR || !!(globalThis as any).CC_CLI) {
     legacyCC._RF.reset = (): void => {
         requiringFrames = [];
     };

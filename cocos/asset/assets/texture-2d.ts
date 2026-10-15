@@ -291,7 +291,8 @@ export class Texture2D extends SimpleTexture {
         base: any;
         mipmaps: (string | null)[];
     } | null {
-        if (EDITOR || TEST) {
+        // 4.0 用 EDITOR || NODEJS 写出库文件。3.8.8 没有 NODEJS，cocos-cli 用 CC_CLI。
+        if (EDITOR || TEST || !!(globalThis as any).CC_CLI) {
             return {
                 base: super._serialize(ctxForExporting),
                 mipmaps: this._mipmaps.map((mipmap) => {

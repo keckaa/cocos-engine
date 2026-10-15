@@ -705,7 +705,8 @@ export class ImageAsset extends Asset {
         w: number;
         h: number;
     } | undefined {
-        if (EDITOR || TEST) {
+        // 4.0 用 EDITOR || NODEJS 写出库文件。3.8.8 没有 NODEJS，cocos-cli 用 CC_CLI。
+        if (EDITOR || TEST || !!(globalThis as any).CC_CLI) {
             let targetExtensions = this._exportedExts;
             if (!targetExtensions && this._native) {
                 targetExtensions = [this._native];

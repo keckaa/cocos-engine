@@ -543,7 +543,9 @@ export class Details {
 Details.pool.get = function (): Details {
     return this._get() || new Details();
 };
-if (EDITOR || TEST) {
+// 4.0 这里是 EDITOR || NODEJS || TEST。3.8.8 没有 NODEJS，cocos-cli 用 CC_CLI 装上这个方法。
+// 不要用 CC_CLI 打开 deserialize._macros，否则会写出 Creator 3.8.8 读不了的编译序列化。
+if (EDITOR || TEST || !!(globalThis as any).CC_CLI) {
     Details.prototype.assignAssetsBy = function (getter: (uuid: string, options: {
         type: Constructor<Asset>;
         owner: Record<string, unknown>;

@@ -192,7 +192,8 @@ export class Scene extends Node {
      * @mangle
      */
     public _activate (active = true): void {
-        if (EDITOR) {
+        // 4.0 的 dev-cli 包在编译期打开场景节点注册。3.8.8 没有 NODEJS，cocos-cli 用 CC_CLI。
+        if (EDITOR || !!(globalThis as any).CC_CLI) {
             // register all nodes to editor
             // TODO: `_registerIfAttached` is injected property
             // issue: https://github.com/cocos/cocos-engine/issues/14643

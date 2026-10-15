@@ -112,7 +112,8 @@ export class SpriteAtlas extends Asset {
      * @deprecated since v3.5.0, this is an engine private interface that will be removed in the future.
      */
     public _serialize (ctxForExporting: any): any {
-        if (EDITOR || TEST) {
+        // 4.0 用 EDITOR || NODEJS 写出库文件。3.8.8 没有 NODEJS，cocos-cli 用 CC_CLI。
+        if (EDITOR || TEST || !!(globalThis as any).CC_CLI) {
             const frames: string[] = [];
             for (const key in this.spriteFrames) {
                 const spriteFrame = this.spriteFrames[key];

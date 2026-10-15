@@ -657,7 +657,8 @@ export function isValid<T> (value: T | null | undefined, strictMode?: boolean): 
 }
 legacyCC.isValid = isValid;
 
-if (EDITOR || TEST) {
+// 4.0 在编辑器或 NODEJS 下提供销毁标记。3.8.8 没有 NODEJS，cocos-cli 用 CC_CLI。
+if (EDITOR || TEST || !!(globalThis as any).CC_CLI) {
     js.value(CCObject, '_willDestroy', (obj) => !(obj._objFlags & CCObjectFlags.Destroyed) && (obj._objFlags & CCObjectFlags.ToDestroy) > 0);
     js.value(CCObject, '_cancelDestroy', (obj) => {
         obj._objFlags &= ~CCObjectFlags.ToDestroy;

@@ -31,7 +31,9 @@ import { Pose } from '../core/pose';
 import { CLASS_NAME_PREFIX_ANIM } from '../define';
 import { Binder, RuntimeBinding, TrackBinding, TrackPath } from '../tracks/track';
 
-const SPLIT_METHOD_ENABLED = TEST || EDITOR;
+// cocos-cli 在 Electron 之外加载这份编辑器包。CC_CLI 对应 4.0 的编译期 NODEJS，
+// 同时保持 CC_EDITOR 为 false（否则 wasm 会在 SystemJS 包里调用 require('fs')）。
+const SPLIT_METHOD_ENABLED = TEST || EDITOR || !!(globalThis as any).CC_CLI;
 
 const { ccclass, serializable } = _decorator;
 

@@ -45,7 +45,8 @@ export function nodePolyfill (Node): void {
         };
     }
 
-    if (EDITOR || TEST) {
+    // 4.0 的 dev-cli 包在编译期打开这些钩子。3.8.8 没有 NODEJS，cocos-cli 用 CC_CLI。
+    if (EDITOR || TEST || !!(globalThis as any).CC_CLI) {
         Node.prototype._checkMultipleComp = function (ctor): boolean {
             const existing = this.getComponent(ctor._disallowMultiple);
             if (existing) {
