@@ -36,9 +36,11 @@ const IsStartCalled = CCObjectFlags.IsStartCalled;
 const IsOnEnableCalled = CCObjectFlags.IsOnEnableCalled;
 const IsEditorOnEnableCalled = CCObjectFlags.IsEditorOnEnableCalled;
 
-const callerFunctor: any = EDITOR && tryCatchFunctor_EDITOR;
-const callOnEnableInTryCatch: any = EDITOR && callerFunctor('onEnable');
-const callOnDisableInTryCatch: any = EDITOR && callerFunctor('onDisable');
+// 与 node-activator 同一规则：Node 场景进程用 CC_CLI 走编辑器生命周期。
+const useEditorLifecycle = EDITOR || !!(globalThis as any).CC_CLI;
+const callerFunctor: any = useEditorLifecycle && tryCatchFunctor_EDITOR;
+const callOnEnableInTryCatch: any = useEditorLifecycle && callerFunctor('onEnable');
+const callOnDisableInTryCatch: any = useEditorLifecycle && callerFunctor('onDisable');
 
 function sortedIndex (array, comp): number {
     const order = comp.constructor._executionOrder;
@@ -550,7 +552,7 @@ export class ComponentScheduler {
     }
 }
 
-if (EDITOR) {
+if (useEditorLifecycle) {
     ComponentScheduler.prototype.enableComp = function (comp, invoker): void {
         // NOTE: _executeInEditMode is dynamically injected on Editor environment
         if (legacyCC.GAME_VIEW || (comp.constructor as any)._executeInEditMode) {

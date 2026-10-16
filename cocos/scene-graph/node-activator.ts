@@ -327,7 +327,9 @@ export default class NodeActivator {
     }
 }
 
-if (EDITOR) {
+// 4.0 的 Node 场景进程靠编译期 NODEJS 安装编辑器生命周期，打开场景不跑玩家 onLoad。
+// 3.8.8 用 CC_CLI。不能打开 CC_EDITOR。
+if (EDITOR || !!(globalThis as any).CC_CLI) {
     const callPreloadInTryCatch = tryCatchFunctor_EDITOR('__preload');
     const callOnLoadInTryCatch = function (c: Component): void {
         try {

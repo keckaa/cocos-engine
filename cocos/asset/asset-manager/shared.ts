@@ -36,7 +36,9 @@ export const bundles = new Cache<Bundle>();
 export const pipeline = new Pipeline('normal load', []);
 export const fetchPipeline = new Pipeline('fetch', []);
 export const transformPipeline = new Pipeline('transform url', []);
-export const references = EDITOR ? new Cache<any[]>() : null;
+// 4.0 的 Node 场景进程用编译期 NODEJS 持有引用表。3.8.8 没有 NODEJS，cocos-cli 用 CC_CLI。
+// 不能靠打开 CC_EDITOR：3.8.8 的 wasm 会在 SystemJS 包里调用 require('fs')。
+export const references = (EDITOR || !!(globalThis as any).CC_CLI) ? new Cache<any[]>() : null;
 export const assetsOverrideMap = new Map<string, string>();
 
 export enum RequestType {
