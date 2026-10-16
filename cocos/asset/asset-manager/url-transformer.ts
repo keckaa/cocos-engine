@@ -161,7 +161,7 @@ export function replaceOverrideAsset (task: Task): void {
         const item = input[i] as RequestItem;
         if (assetsOverrideMap.has(item.uuid)) {
             const uuid = assetsOverrideMap.get(item.uuid)!;
-            if (EDITOR || PREVIEW) {
+            if (EDITOR || PREVIEW || !!(globalThis as any).CC_CLI) {
                 // In EDITOR, there is no bundle, so just change uuid.
                 item.overrideUuid = uuid;
                 item.ext = item.isNative ? item.ext : '.json';

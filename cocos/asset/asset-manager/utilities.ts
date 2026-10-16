@@ -135,7 +135,7 @@ export function setProperties (uuid: string, asset: Asset, assetsMap: Record<str
             const depend = depends[i];
             const dependAsset = assetsMap[`${depend.uuid}@import`];
             if (!dependAsset) {
-                if (EDITOR) {
+                if ((EDITOR || !!(globalThis as any).CC_CLI) && (globalThis as any).EditorExtends?.MissingReporter) {
                     if (!missingAssetReporter) {
                         // eslint-disable-next-line new-cap
                         missingAssetReporter = new EditorExtends.MissingReporter.object(asset);
@@ -154,8 +154,8 @@ export function setProperties (uuid: string, asset: Asset, assetsMap: Record<str
                 missingAsset = true;
             } else {
                 depend.owner[depend.prop] = dependAsset.addRef();
-                if (EDITOR) {
-                    let reference = references!.get(dependAsset as string);
+                if ((EDITOR || !!(globalThis as any).CC_CLI) && references) {
+                    let reference = references.get(dependAsset as string);
                     if (!reference || isScene(asset)) {
                         reference = [];
                         references!.add(depend.uuid, reference);

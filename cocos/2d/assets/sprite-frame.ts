@@ -649,7 +649,7 @@ export class SpriteFrame extends Asset {
     constructor (name?: string) {
         super(name);
 
-        if (EDITOR) {
+        if (EDITOR || !!(globalThis as any).CC_CLI) {
             // Atlas asset uuid
             this._atlasUuid = '';
         }
@@ -1299,7 +1299,8 @@ export class SpriteFrame extends Asset {
             }
         }
 
-        if (EDITOR) {
+        // 命令行加载时保留图集 uuid，再次保存才不会丢掉 Creator 写入的关联。
+        if (EDITOR || !!(globalThis as any).CC_CLI) {
             self._atlasUuid = data.atlas ? data.atlas : '';
         }
 

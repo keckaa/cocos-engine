@@ -284,25 +284,28 @@ export class BuiltinResMgr {
             resources[spriteFrame._uuid] = spriteFrame;
         }
 
-        if (EDITOR) {
+        if (EDITOR || !!(globalThis as any).CC_CLI) {
             const builtinAssets = settings.querySettings<string[]>(SettingsCategory.ENGINE, 'builtinAssets');
-            const builtinBundle = new Bundle();
-            builtinBundle.init({
-                name: BuiltinBundleName.INTERNAL,
-                uuids: builtinAssets || [],
-                deps: [],
-                importBase: '',
-                nativeBase: '',
-                base: '',
-                paths: {},
-                scenes: {},
-                packs: {},
-                versions: { import: [], native: [] },
-                redirect: [],
-                debug: false,
-                types: [],
-                extensionMap: {},
-            });
+            // 没有内置资源列表时不注册空的 internal bundle，避免盖住真正的内置资源。
+            if (EDITOR || (builtinAssets && builtinAssets.length > 0)) {
+                const builtinBundle = new Bundle();
+                builtinBundle.init({
+                    name: BuiltinBundleName.INTERNAL,
+                    uuids: builtinAssets || [],
+                    deps: [],
+                    importBase: '',
+                    nativeBase: '',
+                    base: '',
+                    paths: {},
+                    scenes: {},
+                    packs: {},
+                    versions: { import: [], native: [] },
+                    redirect: [],
+                    debug: false,
+                    types: [],
+                    extensionMap: {},
+                });
+            }
         }
     }
 

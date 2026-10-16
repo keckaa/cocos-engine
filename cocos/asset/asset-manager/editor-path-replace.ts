@@ -27,7 +27,7 @@ import { fetchPipeline, pipeline } from './shared';
 import Task from './task';
 
 declare const Editor: any;
-if ((EDITOR || PREVIEW) && !TEST) {
+if ((EDITOR || PREVIEW || !!(globalThis as any).CC_CLI) && !TEST) {
     const cache: {[uuid: string]: string | null} = {};
     const resolveMap: { [uuid: string]: Function[] } = {};
     const replaceExtension  = (task: Task, done): void => {
@@ -85,6 +85,11 @@ if ((EDITOR || PREVIEW) && !TEST) {
                 if (info && info.library['.bin'] && Object.keys(info.library).length === 1) {
                     text = '.cconb';
                 }
+            } else if ((globalThis as any).CC_CLI) {
+                // 场景服务已有 /query-extname/，规则与编辑器资源库一致。不调用 Editor.Message。
+                const server = settings.querySettings<string>(SettingsCategory.ASSETS, 'server') || '';
+                const origin = server.endsWith('/') ? server.slice(0, -1) : server;
+                text = origin ? await fetchText(`${origin}/query-extname/${uuid}`) as string : '';
             } else {
                 let previewServer = '';
                 if (NATIVE) {

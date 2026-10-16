@@ -30,7 +30,14 @@ import { error, js } from '../../core';
 import { dependMap, nativeDependMap } from './depend-maps';
 import { decodeUuid } from './helper';
 
-const missingClass: any = EDITOR && EditorExtends.MissingReporter.classInstance;
+function takeMissingClass (): any {
+    // 模块加载时 EditorExtends 可能还没挂上，放到调用时再取。
+    if (!(EDITOR || !!(globalThis as any).CC_CLI)) {
+        return null;
+    }
+    const reporter = (globalThis as any).EditorExtends?.MissingReporter;
+    return reporter ? reporter.classInstance : null;
+}
 
 export interface IDependProp {
     uuid: string;
@@ -43,7 +50,8 @@ export default function deserializeAsset (json: Record<string, any>, options: Re
     __uuid__?: string;
 }): Asset {
     let classFinder: deserialize.ClassFinder;
-    if (EDITOR) {
+    const missingClass = takeMissingClass();
+    if (missingClass) {
         classFinder = (type, data, owner, propName): Constructor<unknown> => {
             const res = missingClass.classFinder(type, data, owner, propName);
             if (res) {
@@ -72,7 +80,7 @@ export default function deserializeAsset (json: Record<string, any>, options: Re
 
     asset._uuid = options.__uuid__ || '';
 
-    if (EDITOR) {
+    if (missingClass) {
         missingClass.reportMissingClass(asset);
         missingClass.reset();
     }

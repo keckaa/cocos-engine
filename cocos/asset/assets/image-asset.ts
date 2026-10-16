@@ -653,7 +653,7 @@ export class ImageAsset extends Asset {
             mipmapLevelDataSize: [],
         };
 
-        if (EDITOR) {
+        if (EDITOR || !!(globalThis as any).CC_CLI) {
             this._exportedExts = null;
         }
 

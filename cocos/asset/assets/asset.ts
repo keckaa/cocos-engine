@@ -196,7 +196,7 @@ export class Asset extends Eventify(CCObject) {
             // enumerable is false by default, to avoid uuid being assigned to empty string during destroy
         });
 
-        if (EDITOR || PREVIEW) {
+        if (EDITOR || PREVIEW || !!(globalThis as any).CC_CLI) {
             Object.defineProperty(this, 'isDefault', {
                 value: false,
                 writable: true,

@@ -215,7 +215,8 @@ class CCObject implements EditorExtendableObject {
          */
         this._name = name;
 
-        if (EDITOR) {
+        // 4.0 在 NODEJS 下保留编辑器附加数据。3.8.8 用 CC_CLI，保存结果与 Creator 编辑器一致。
+        if (EDITOR || !!(globalThis as any).CC_CLI) {
             // See cocos/cocos-engine#15392
             this[editorExtrasTag] = {};
         }
@@ -471,7 +472,8 @@ if (EDITOR) {
 (prototype as any)._deserialize = null;
 
 // See cocos/cocos-engine#15392
-if (EDITOR) {
+// editorOnly：编辑器保存保留，构建导出跳过。CC_CLI 与 Creator 3.8.8 使用同一份类定义。
+if (EDITOR || !!(globalThis as any).CC_CLI) {
     CCClass.fastDefine('cc.Object', CCObject, { _name: '', _objFlags: 0, [editorExtrasTag]: {} });
     CCClass.Attr.setClassAttr(CCObject, editorExtrasTag, 'editorOnly', true);
 } else {

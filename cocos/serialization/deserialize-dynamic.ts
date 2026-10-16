@@ -32,6 +32,9 @@ import type { deserialize, CCClassConstructor } from './deserialize';
 import { CCON } from './ccon';
 import { Asset } from '../asset/assets';
 
+// 4.0 的 Node 场景进程用 NODEJS 走编辑器反序列化。3.8.8 用 CC_CLI，不打开编译序列化。
+const editorOrCli = EDITOR || !!(globalThis as any).CC_CLI;
+
 function compileObjectTypeJit (
     sources: string[],
     defaultValue: unknown,
@@ -105,7 +108,7 @@ function compileDeserializeJIT (self: _Deserializer, klass: CCClassConstructor<u
 
     for (let p = 0; p < props.length; p++) {
         const propName = props[p];
-        if ((PREVIEW || (EDITOR && self.ignoreEditorOnly)) && attrs[propName + POSTFIX_EDITOR_ONLY]) {
+        if ((PREVIEW || (editorOrCli && self.ignoreEditorOnly)) && attrs[propName + POSTFIX_EDITOR_ONLY]) {
             continue;   // skip editor only if in preview
         }
 
@@ -152,7 +155,7 @@ function compileDeserializeJIT (self: _Deserializer, klass: CCClassConstructor<u
         sources.push('}');
     }
     if (js.isChildClassOf(klass, cclegacy.Node) || js.isChildClassOf(klass, cclegacy.Component)) {
-        if (PREVIEW || (EDITOR && self.ignoreEditorOnly)) {
+        if (PREVIEW || (editorOrCli && self.ignoreEditorOnly)) {
             const mayUsedInPersistRoot = js.isChildClassOf(klass, cclegacy.Node);
             if (mayUsedInPersistRoot) {
                 sources.push('d._id&&(o._id=d._id);');
@@ -450,7 +453,7 @@ class _Deserializer {
 
         const serializedRootObject = Array.isArray(jsonObj) ? jsonObj[0] : jsonObj;
 
-        if (EDITOR || TEST) {
+        if (EDITOR || TEST || editorOrCli) {
             this.deserializedData = this._deserializeObject(serializedRootObject, 0, this.deserializedList, `${0}`);
         } else {
             this.deserializedData = this._deserializeObject(serializedRootObject, 0);
@@ -557,7 +560,7 @@ class _Deserializer {
             return obj;
         };
 
-        if (!(EDITOR && js.isChildClassOf(klass, cclegacy.Component))) {
+        if (!(editorOrCli && js.isChildClassOf(klass, cclegacy.Component))) {
             const obj = createObject(klass);
             this._deserializeInto(value, obj, klass);
             return obj;
@@ -692,7 +695,7 @@ class _Deserializer {
             } else {
                 // TODO: assertion
                 const source = (this._serializedData as SerializedObject[])[id];
-                if (EDITOR || TEST) {
+                if (EDITOR || TEST || editorOrCli) {
                     obj[propName] = this._deserializeObject(source, id, obj, propName);
                 } else {
                     obj[propName] = this._deserializeObject(source, id, undefined, propName);
@@ -704,7 +707,7 @@ class _Deserializer {
             if (uuid) {
                 const expectedType = (serializedField as SerializedUUIDReference).__expectedType__;
                 this.result.push(obj, propName, uuid, expectedType);
-            } else if (EDITOR || TEST) {
+            } else if (EDITOR || TEST || editorOrCli) {
                 obj[propName] = this._deserializeObject(serializedField as SerializedObject, -1, obj, propName);
             } else {
                 obj[propName] = this._deserializeObject(serializedField as SerializedObject, -1);

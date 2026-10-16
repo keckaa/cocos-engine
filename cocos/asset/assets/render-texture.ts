@@ -127,7 +127,8 @@ export class RenderTexture extends TextureBase {
      * @deprecated since v3.5.0, this is an engine private interface that will be removed in the future.
      */
     public _serialize (ctxForExporting: any): any {
-        if (EDITOR || TEST) {
+        // 4.0 在 NODEJS 下写出宽高和名字。3.8.8 用 CC_CLI，避免命令行保存成空对象。
+        if (EDITOR || TEST || !!(globalThis as any).CC_CLI) {
             return { base: super._serialize(ctxForExporting), w: this._width, h: this._height, n: this._name };
         }
         return {};

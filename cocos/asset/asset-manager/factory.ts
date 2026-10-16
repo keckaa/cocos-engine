@@ -86,7 +86,8 @@ function createBundle (id: string, data: IConfigOption, options: Record<string, 
         bundle.init(data);
     }
     //HACK: Can not import scripts in GameView due to the difference of Scripting System between the GameView and Preview
-    if (!EDITOR) {
+    // 编辑器和 CC_CLI 都不加载玩家 bundle 脚本，避免去读构建产物 cc.config.json。
+    if (!EDITOR && !(globalThis as any).CC_CLI) {
         import(`virtual:///prerequisite-imports/${bundle.name}`).then((): void => {
             onComplete(null, bundle);
         }).catch(onComplete);
