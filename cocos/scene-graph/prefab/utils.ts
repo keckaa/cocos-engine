@@ -257,7 +257,8 @@ export function applyRemovedComponents (node: Node, removedComponents: TargetInf
 }
 
 export function applyPropertyOverrides (node: Node, propertyOverrides: PropertyOverrideInfo[], targetMap: TargetMap): void {
-    if (propertyOverrides.length <= 0) {
+    // 反序列化可以把未记录的覆盖写成 null。mountedChildren 已经判空，这里保持一致。
+    if (!propertyOverrides || propertyOverrides.length <= 0) {
         return;
     }
 
@@ -273,6 +274,9 @@ export function applyPropertyOverrides (node: Node, propertyOverrides: PropertyO
             }
 
             let targetPropOwner: any = target;
+            if (!propOverride.propertyPath) {
+                continue;
+            }
             const propertyPath = propOverride.propertyPath.slice();
             if (propertyPath.length > 0) {
                 const targetPropName = propertyPath.pop();
