@@ -727,7 +727,8 @@ class Component extends CCObject {
 }
 
 // NOTE: these are all injected properties
-if (EDITOR || TEST) {
+// 4.0 用 EDITOR || TEST || NODEJS 登记编辑器组件属性。3.8.8 没有 NODEJS，cocos-cli 用 CC_CLI。
+if (EDITOR || TEST || !!(globalThis as any).CC_CLI) {
     // INHERITABLE STATIC MEMBERS
     (Component as any)._executeInEditMode = false;
     (Component as any)._playOnFocus = false;
@@ -759,7 +760,8 @@ value(Component, '_registerEditorProps', (cls, props): void => {
     if (order && typeof order === 'number') {
         cls._executionOrder = order;
     }
-    if (EDITOR || TEST) {
+    // 菜单注册仍只在 EDITOR 下执行，避免命令行调用编辑器菜单接口。
+    if (EDITOR || TEST || !!(globalThis as any).CC_CLI) {
         const name = getClassName(cls);
         for (const key in props) {
             const val = props[key];

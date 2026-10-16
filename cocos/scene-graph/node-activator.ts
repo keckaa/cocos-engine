@@ -346,7 +346,8 @@ if (EDITOR || !!(globalThis as any).CC_CLI) {
 
     const _onLoadInEditor = (comp: Component): void => {
         if (comp.internalOnLoad && !legacyCC.GAME_VIEW) {
-            const focused = Editor.Selection.getLastSelected('node') === comp.node.uuid;
+            // 4.0 在 NODEJS 下不读 Editor.Selection。3.8.8 的 CC_CLI 同样跳过。
+            const focused = !(globalThis as any).CC_CLI && Editor.Selection.getLastSelected('node') === comp.node.uuid;
             if (focused) {
                 if (comp.onFocusInEditor && callOnFocusInTryCatch) {
                     callOnFocusInTryCatch(comp);

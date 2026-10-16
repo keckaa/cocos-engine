@@ -1091,7 +1091,8 @@ export class Node extends CCObject implements ISchedulable, CustomSerializable {
             throw TypeError(getError(3810));
         }
 
-        if (EDITOR && (constructor as typeof constructor & { _disallowMultiple?: unknown })._disallowMultiple) {
+        // 4.0 在 NODEJS 下拒绝重复组件。3.8.8 用 CC_CLI。
+        if ((EDITOR || !!(globalThis as any).CC_CLI) && (constructor as typeof constructor & { _disallowMultiple?: unknown })._disallowMultiple) {
             this._checkMultipleComp!(constructor);
         }
 

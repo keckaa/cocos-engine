@@ -197,7 +197,8 @@ export default class CurveRange  {
     constructor () {
         /* Only create RealCurves in Editor, in order to show the Splines in Editor,
         in RunTime the RealCurves will only be created when it is in Curve mode*/
-        if (EDITOR) {
+        // 4.0 在 NODEJS 下创建曲线，供编辑器导出读取。3.8.8 用 CC_CLI。
+        if (EDITOR || !!(globalThis as any).CC_CLI) {
             this.spline = geometry.constructLegacyCurveAndConvert();
             this.splineMin = geometry.constructLegacyCurveAndConvert();
             this.splineMax = geometry.constructLegacyCurveAndConvert();
