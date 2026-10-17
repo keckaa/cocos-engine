@@ -143,3 +143,35 @@ test('sprite.updateWorldMatrix', () => {
     expect(sprite4.renderData!.chunk.vb[0]).toStrictEqual(300 - 0.5);
     expect(sprite5.renderData!.chunk.vb[0]).toStrictEqual(300 - 0.5);
 });
+
+test('sprite transient render gate preserves authored enabled state', () => {
+    // @ts-expect-error
+    director.root!._batcher = new Batcher2D(director.root!);
+
+    const scene = new Scene('transient-render-test');
+    director.runSceneImmediate(scene);
+
+    const node = new Node('transient-sprite');
+    node.parent = scene;
+    const sprite = node.addComponent(Sprite);
+    const frame = new SpriteFrame();
+    frame.texture = new Texture2D();
+    sprite.spriteFrame = frame;
+
+    game.step();
+    expect(sprite.enabled).toBe(true);
+    expect(sprite.renderEntity.enabled).toBe(true);
+
+    sprite.setTransientRenderEnabled(false);
+    expect(sprite.enabled).toBe(true);
+    expect((sprite as any)._canRender()).toBe(false);
+    expect(sprite.renderEntity.enabled).toBe(false);
+
+    sprite.setTransientRenderEnabled(true);
+    expect(sprite.enabled).toBe(true);
+    expect((sprite as any)._canRender()).toBe(true);
+    expect(sprite.renderEntity.enabled).toBe(true);
+
+    node.destroy();
+    frame.destroy();
+});

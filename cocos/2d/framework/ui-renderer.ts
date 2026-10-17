@@ -257,6 +257,11 @@ export class UIRenderer extends Renderer {
 
     protected _renderFlag = true;
 
+    // Editor preview may temporarily replace this renderer's visible surface
+    // with a transient child Sprite. Keep the authored component enabled and
+    // gate only its render entity until that child is gone.
+    private _transientRenderEnabled = true;
+
     protected declare _renderEntity: RenderEntity;
 
     protected _instanceMaterialType = -1;
@@ -512,7 +517,23 @@ export class UIRenderer extends Renderer {
         }
         return this.getSharedMaterial(0) !== null
             && this._enabled
+            && this._transientRenderEnabled
             && this._color.a > 0;
+    }
+
+    /**
+     * @engineInternal
+     *
+     * Temporarily gates this renderer's render entity without changing the
+     * component's authored `enabled` value or its lifecycle callbacks.
+     */
+    public setTransientRenderEnabled (enabled: boolean): void {
+        if (this._transientRenderEnabled === enabled) {
+            return;
+        }
+        this._transientRenderEnabled = enabled;
+        this._renderFlag = this._canRender();
+        this.setEntityEnabled(this._renderFlag);
     }
 
     protected _postCanRender (): void {
