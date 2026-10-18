@@ -35,6 +35,7 @@
     #include <array>
     #include <atomic>
     #include <condition_variable>
+    #include <functional>
     #include <memory>
     #include <mutex>
 
@@ -51,6 +52,21 @@ enum class NativeVideoSurfaceTextureUpdateStatus : uint8_t {
     FAILED,
 };
 
+enum class NativeVideoSurfaceTextureReuseStatus : uint8_t {
+    SUCCEEDED,
+    SUSPENDED,
+    CANCELLED,
+    FAILED,
+};
+
+// The caller supplies the dispatch context explicitly. Cocos/JSB probe calls
+// are already on the Cocos thread and must submit directly to DeviceAgent;
+// background decode workers must marshal through the Cocos scheduler.
+enum class NativeVideoSurfaceTextureUpdateContext : uint8_t {
+    COCOS_THREAD,
+    BACKGROUND_THREAD,
+};
+
 struct NativeVideoSurfaceTexturePoolDiagnostics {
     uint32_t active{0};
     uint32_t idle{0};
@@ -58,6 +74,17 @@ struct NativeVideoSurfaceTexturePoolDiagnostics {
     uint64_t created{0};
     uint64_t reused{0};
 };
+
+#if CC_DEBUG
+struct NativeVideoSurfaceTextureReuseDiagnostic {
+    bool observed{false};
+    bool acknowledged{false};
+    uint64_t sequence{0};
+    uint64_t textureBefore{0};
+    uint64_t textureAfter{0};
+    int64_t timestampNs{-1};
+};
+#endif
 
 class NativeVideoSurfaceTexturePool;
 
@@ -86,9 +113,18 @@ public:
     static bool waitForPresentationAvailable(int32_t timeoutMs);
     static NativeVideoSurfaceTexturePoolDiagnostics poolDiagnostics();
     bool prepareForReuse(uint32_t width, uint32_t height);
+    NativeVideoSurfaceTextureReuseStatus prepareForReuseAndDrain(
+        uint32_t width, uint32_t height, int32_t updateTimeoutMs, bool *drained,
+        NativeVideoSurfaceTextureUpdateContext updateContext,
+        const std::function<bool()> &isCancelled = {});
+#if CC_DEBUG
+    NativeVideoSurfaceTextureReuseDiagnostic reuseDrainDiagnostic() const;
+#endif
     bool adoptProducerAllocation(uint32_t width, uint32_t height);
     bool awaitFrameAfter(int64_t sequence, int32_t timeoutMs, int64_t *producedSequence) const;
-    bool requestUpdate(const ExternalVideoFrame &frame);
+    bool requestUpdate(
+        const ExternalVideoFrame &frame,
+        NativeVideoSurfaceTextureUpdateContext updateContext);
     NativeVideoSurfaceTextureUpdateStatus waitForUpdate(
         uint64_t sequence, int32_t timeoutMs) const;
     void completeUpdate(uint64_t sequence, bool succeeded);
@@ -101,6 +137,7 @@ private:
     NativeVideoSurfaceTexture() = default;
 
     bool initialize(uint32_t width, uint32_t height);
+    bool synchronizeFrameCallbacks(int64_t *producedSequence) const;
     NativeVideoSurfaceTextureUpdateStatus updateStatusLocked(uint64_t sequence) const;
 
     void *_javaObject{nullptr};
@@ -118,6 +155,14 @@ private:
     uint64_t _completedSequence{0};
     uint64_t _suspendedSequence{0};
     uint64_t _failedSequence{0};
+#if CC_DEBUG
+    std::atomic<bool> _reuseDrainObserved{false};
+    std::atomic<bool> _reuseDrainAcknowledged{false};
+    std::atomic<uint64_t> _reuseDrainSequence{0};
+    std::atomic<uint64_t> _reuseDrainTextureBefore{0};
+    std::atomic<uint64_t> _reuseDrainTextureAfter{0};
+    std::atomic<int64_t> _reuseDrainTimestampNs{-1};
+#endif
 };
 
 class NativeVideoGLESImport final {

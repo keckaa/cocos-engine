@@ -1215,14 +1215,15 @@ void CCMTLCommandBuffer::copyTextureToBuffers(Texture *src, uint8_t *const *buff
             id<MTLBlitCommandEncoder> encoder = [mtlCommandBuffer blitCommandEncoder];
             CCMTLGPUBuffer stagingBuffer;
             stagingBuffer.instanceSize = bytesPerImage;
-            _mtlDevice->gpuStagingBufferPool()->alloc(&stagingBuffer);
+            const uint32_t alignment = formatSize(convertedFormat, 1, 1, 1);
+            _mtlDevice->gpuStagingBufferPool()->alloc(&stagingBuffer, alignment);
             [encoder copyFromTexture:mtlTexture
                              sourceSlice:regions[i].texSubres.baseArrayLayer
                              sourceLevel:regions[i].texSubres.mipLevel
                             sourceOrigin:MTLOriginMake(origin.x, origin.y, origin.z)
                               sourceSize:MTLSizeMake(extent.width, extent.height, extent.depth)
                                 toBuffer:stagingBuffer.mtlBuffer
-                       destinationOffset:0
+                       destinationOffset:stagingBuffer.startOffset
                   destinationBytesPerRow:bytesPerRow
                 destinationBytesPerImage:bytesPerImage];
             [encoder endEncoding];
