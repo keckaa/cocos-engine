@@ -192,10 +192,12 @@ public:
         device->context()->makeCurrent();
         // SurfaceTexture's producer transform already includes decoder crop and orientation.
         // Applying visibleRect UV normalization again would crop padded frames twice.
+        // Flip input V before that matrix so the target matches decoded row order;
+        // flipping its output would change asymmetric crop and rotated coordinates.
         const float left = textureTransform == nullptr
             ? static_cast<float>(frame.visibleRect.x) / frame.allocationWidth : 0.F;
         const float top = textureTransform == nullptr
-            ? static_cast<float>(frame.visibleRect.y) / frame.allocationHeight : 0.F;
+            ? static_cast<float>(frame.visibleRect.y) / frame.allocationHeight : 1.F;
         const float right = textureTransform == nullptr
             ? static_cast<float>(frame.visibleRect.x + frame.visibleRect.width)
                 / frame.allocationWidth
@@ -203,7 +205,7 @@ public:
         const float bottom = textureTransform == nullptr
             ? static_cast<float>(frame.visibleRect.y + frame.visibleRect.height)
                 / frame.allocationHeight
-            : 1.F;
+            : 0.F;
         const auto transformU = [textureTransform](float u, float v) {
             return textureTransform == nullptr
                 ? u : textureTransform[0] * u + textureTransform[4] * v + textureTransform[12];
