@@ -61,8 +61,20 @@ void Screen::setKeepScreenOn(bool value) {
 }
 
 Screen::Orientation Screen::getDeviceOrientation() const {
+    UIApplication *application = UIApplication.sharedApplication;
+    UIInterfaceOrientation interfaceOrientation;
+    if (@available(iOS 13.0, *)) {
+        UIWindowScene *windowScene = application.delegate.window.windowScene;
+        if (@available(iOS 16.0, *)) {
+            interfaceOrientation = windowScene ? windowScene.effectiveGeometry.interfaceOrientation : application.statusBarOrientation;
+        } else {
+            interfaceOrientation = windowScene ? windowScene.interfaceOrientation : application.statusBarOrientation;
+        }
+    } else {
+        interfaceOrientation = application.statusBarOrientation;
+    }
     Orientation orientation = Orientation::PORTRAIT;
-    switch ([[UIApplication sharedApplication] statusBarOrientation]) {
+    switch (interfaceOrientation) {
         case UIInterfaceOrientationLandscapeRight:
             orientation = Orientation::LANDSCAPE_RIGHT;
             break;
