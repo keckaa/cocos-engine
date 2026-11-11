@@ -264,7 +264,8 @@ const materialProto: any = Material.prototype;
 materialProto._ctor = function () {
     jsb.Asset.prototype._ctor.apply(this, arguments);
     this._props = [];
-    this._passes = [];
+    // A cached native material may already have passes when its JS wrapper is recreated.
+    this._passes = this.getPasses();
 
     this._registerPassesUpdatedListener();
     this._isCtorCalled = true;
