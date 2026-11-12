@@ -386,7 +386,7 @@ bool NativeVideoSurfaceTexture::synchronizeFrameCallbacks(int64_t *producedSeque
 }
 
 NativeVideoSurfaceTextureReuseStatus NativeVideoSurfaceTexture::prepareForReuseAndDrain(
-    uint32_t width, uint32_t height, int32_t updateTimeoutMs, bool *drained,
+    uint32_t width, uint32_t height, bool *drained,
     NativeVideoSurfaceTextureUpdateContext updateContext,
     const std::function<bool()> &isCancelled) {
     using ReuseStatus = NativeVideoSurfaceTextureReuseStatus;
@@ -399,8 +399,7 @@ NativeVideoSurfaceTextureReuseStatus NativeVideoSurfaceTexture::prepareForReuseA
     _reuseDrainTextureAfter.store(0, std::memory_order_release);
     _reuseDrainTimestampNs.store(-1, std::memory_order_release);
 #endif
-    if (_javaObject == nullptr || _window == nullptr || width == 0 || height == 0
-        || updateTimeoutMs < 0) {
+    if (_javaObject == nullptr || _window == nullptr || width == 0 || height == 0) {
         return ReuseStatus::FAILED;
     }
 
@@ -425,21 +424,20 @@ NativeVideoSurfaceTextureReuseStatus NativeVideoSurfaceTexture::prepareForReuseA
         };
         if (!requestUpdate(frame, updateContext)) return ReuseStatus::FAILED;
         auto status = NativeVideoSurfaceTextureUpdateStatus::PENDING;
-        const auto deadline = std::chrono::steady_clock::now()
-            + std::chrono::milliseconds(updateTimeoutMs);
+        // A pending Scheduler/device request may legitimately span many frames.
+        // Preserve cancellation and actual failure without a queue-time deadline.
         do {
-            if (cancelled()) return ReuseStatus::CANCELLED;
             status = waitForUpdate(static_cast<uint64_t>(producedSequence), 10);
             if (status == NativeVideoSurfaceTextureUpdateStatus::FAILED) {
                 return ReuseStatus::FAILED;
             }
+            if (cancelled()) return ReuseStatus::CANCELLED;
             if (status == NativeVideoSurfaceTextureUpdateStatus::SUSPENDED
                 || (status == NativeVideoSurfaceTextureUpdateStatus::PENDING
                     && !isPresentationAvailable())) {
                 return ReuseStatus::SUSPENDED;
             }
-        } while (status == NativeVideoSurfaceTextureUpdateStatus::PENDING
-                 && std::chrono::steady_clock::now() < deadline);
+        } while (status == NativeVideoSurfaceTextureUpdateStatus::PENDING);
         const uint64_t textureAfter = textureSequence();
         if (status != NativeVideoSurfaceTextureUpdateStatus::SUCCEEDED
             || textureAfter < static_cast<uint64_t>(producedSequence)) {

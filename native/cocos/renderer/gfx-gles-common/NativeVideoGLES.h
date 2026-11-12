@@ -114,7 +114,7 @@ public:
     static NativeVideoSurfaceTexturePoolDiagnostics poolDiagnostics();
     bool prepareForReuse(uint32_t width, uint32_t height);
     NativeVideoSurfaceTextureReuseStatus prepareForReuseAndDrain(
-        uint32_t width, uint32_t height, int32_t updateTimeoutMs, bool *drained,
+        uint32_t width, uint32_t height, bool *drained,
         NativeVideoSurfaceTextureUpdateContext updateContext,
         const std::function<bool()> &isCancelled = {});
 #if CC_DEBUG
