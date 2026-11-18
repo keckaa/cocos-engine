@@ -48,7 +48,12 @@ public:
         ERROR_UPDATING,
         UPDATE_FINISHED,
         UPDATE_FAILED,
-        ERROR_DECOMPRESS
+        ERROR_DECOMPRESS,
+        // Observations only: keep the original update events (0..10) stable.
+        DOWNLOAD_STARTED,
+        DOWNLOAD_SUCCEEDED,
+        DOWNLOAD_FAILED,
+        DOWNLOAD_INTERRUPTED
     };
 
     inline EventCode getEventCode() const {

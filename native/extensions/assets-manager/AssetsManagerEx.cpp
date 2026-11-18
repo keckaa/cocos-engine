@@ -582,6 +582,7 @@ void AssetsManagerEx::downloadVersion() {
     if (!versionUrl.empty()) {
         _updateState = State::DOWNLOADING_VERSION;
         // Download version file asynchronously
+        dispatchUpdateEvent(EventAssetsManagerEx::EventCode::DOWNLOAD_STARTED, VERSION_ID);
         _downloader->createDownloadTask(versionUrl, _tempVersionPath, VERSION_ID);
     }
     // No version file found
@@ -600,10 +601,12 @@ void AssetsManagerEx::parseVersion() {
     _remoteManifest->parseVersion(_tempVersionPath);
 
     if (!_remoteManifest->isVersionLoaded()) {
+        dispatchUpdateEvent(EventAssetsManagerEx::EventCode::DOWNLOAD_FAILED, VERSION_ID, "Invalid version manifest");
         CC_LOG_DEBUG("AssetsManagerEx : Fail to parse version file, step skipped\n");
         _updateState = State::PREDOWNLOAD_MANIFEST;
         downloadManifest();
     } else {
+        dispatchUpdateEvent(EventAssetsManagerEx::EventCode::DOWNLOAD_SUCCEEDED, VERSION_ID);
         if (_localManifest->versionGreaterOrEquals(_remoteManifest, _versionCompareHandle)) {
             _updateState = State::UP_TO_DATE;
             _fileUtils->removeDirectory(_tempStoragePath);
@@ -625,6 +628,7 @@ void AssetsManagerEx::downloadManifest() {
     if (!manifestUrl.empty()) {
         _updateState = State::DOWNLOADING_MANIFEST;
         // Download version file asynchronously
+        dispatchUpdateEvent(EventAssetsManagerEx::EventCode::DOWNLOAD_STARTED, MANIFEST_ID);
         _downloader->createDownloadTask(manifestUrl, _tempManifestPath, MANIFEST_ID);
     }
     // No manifest file found
@@ -643,10 +647,12 @@ void AssetsManagerEx::parseManifest() {
     _remoteManifest->parseFile(_tempManifestPath);
 
     if (!_remoteManifest->isLoaded()) {
+        dispatchUpdateEvent(EventAssetsManagerEx::EventCode::DOWNLOAD_FAILED, MANIFEST_ID, "Invalid project manifest");
         CC_LOG_DEBUG("AssetsManagerEx : Error parsing manifest file, %s", _tempManifestPath.c_str());
         dispatchUpdateEvent(EventAssetsManagerEx::EventCode::ERROR_PARSE_MANIFEST);
         _updateState = State::UNCHECKED;
     } else {
+        dispatchUpdateEvent(EventAssetsManagerEx::EventCode::DOWNLOAD_SUCCEEDED, MANIFEST_ID);
         if (_localManifest->versionGreaterOrEquals(_remoteManifest, _versionCompareHandle)) {
             _updateState = State::UP_TO_DATE;
             _fileUtils->removeDirectory(_tempStoragePath);
@@ -1035,6 +1041,21 @@ void AssetsManagerEx::onError(const network::DownloadTask &task,
                               int errorCode,
                               int errorCodeInternal,
                               const std::string &errorStr) {
+    // Preserve platform errors; these events must not change AM state or retry.
+#if (CC_PLATFORM == CC_PLATFORM_ANDROID || CC_PLATFORM == CC_PLATFORM_OHOS || CC_PLATFORM == CC_PLATFORM_IOS || CC_PLATFORM == CC_PLATFORM_MACOS)
+    const bool interrupted = errorCode == network::DownloadTask::ERROR_ABORT
+        || (errorCode == network::DownloadTask::ERROR_IMPL_INTERNAL
+            && (errorCodeInternal == -1001 || errorCodeInternal == network::DownloadTask::ERROR_ABORT));
+#else
+    // The remaining platforms use DownloaderCURL (CURLE_OPERATION_TIMEDOUT / ABORTED_BY_CALLBACK).
+    const bool interrupted = errorCode == network::DownloadTask::ERROR_ABORT
+        || (errorCode == network::DownloadTask::ERROR_IMPL_INTERNAL && (errorCodeInternal == 28 || errorCodeInternal == 42));
+#endif
+    if (interrupted || task.identifier == VERSION_ID || task.identifier == MANIFEST_ID) {
+        dispatchUpdateEvent(interrupted ? EventAssetsManagerEx::EventCode::DOWNLOAD_INTERRUPTED
+                                        : EventAssetsManagerEx::EventCode::DOWNLOAD_FAILED,
+                            task.identifier, errorStr, errorCode, errorCodeInternal);
+    }
     // Skip version error occurred
     if (task.identifier == VERSION_ID) {
         CC_LOG_DEBUG("AssetsManagerEx : Fail to download version file, step skipped\n");

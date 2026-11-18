@@ -57,4 +57,8 @@ if (jsb.AssetsManager) {
     jsb.EventAssetsManager.UPDATE_FINISHED = 8;
     jsb.EventAssetsManager.UPDATE_FAILED = 9;
     jsb.EventAssetsManager.ERROR_DECOMPRESS = 10;
+    jsb.EventAssetsManager.DOWNLOAD_STARTED = 11;
+    jsb.EventAssetsManager.DOWNLOAD_SUCCEEDED = 12;
+    jsb.EventAssetsManager.DOWNLOAD_FAILED = 13;
+    jsb.EventAssetsManager.DOWNLOAD_INTERRUPTED = 14;
 }

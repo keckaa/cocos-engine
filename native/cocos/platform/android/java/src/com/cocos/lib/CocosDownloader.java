@@ -44,6 +44,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintWriter;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Collections;
@@ -59,6 +60,12 @@ import java.util.concurrent.TimeUnit;
 // and https://github.com/PatriceJiang/okio/tree/cocos2dx-rename-1.15.0
 
 public class CocosDownloader {
+
+    // Match native NSURL timeout / DownloadTask::ERROR_ABORT without parsing messages.
+    private static int transportError(Call call, IOException error) {
+        if (call.isCanceled()) return -4;
+        return error instanceof SocketTimeoutException ? -1001 : 0;
+    }
 
     private int _id;
     private OkHttpClient _httpClient = null;
@@ -232,7 +239,7 @@ public class CocosDownloader {
                     task.enqueue(new Callback() {
                         @Override
                         public void onFailure(Call call, IOException e) {
-                            downloader.onFinish(id, 0, e.toString(), null);
+                            downloader.onFinish(id, transportError(call, e), e.toString(), null);
                         }
 
                         @Override
@@ -335,7 +342,7 @@ public class CocosDownloader {
                                 }
                             } catch (IOException e) {
                                 e.printStackTrace();
-                                downloader.onFinish(id, 0, e.toString(), null);
+                                downloader.onFinish(id, transportError(call, e), e.toString(), null);
                             } finally {
                                 try {
                                     if (is != null) {
