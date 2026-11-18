@@ -23,26 +23,47 @@
 */
 
 import { BUILD, EDITOR, EDITOR_NOT_IN_PREVIEW } from 'internal:constants';
-import { sys, js, misc, path, cclegacy } from '../../core';
+import { sys, js, misc, path, cclegacy, error } from '../../core';
 import Cache from './cache';
 import downloadDomImage from './download-dom-image';
 import downloadFile, { FileProgressCallback } from './download-file';
 import downloadScript from './download-script';
 import { files } from './shared';
-import { retry, RetryFunction, urlAppendTimestamp } from './utilities';
+import { urlAppendTimestamp } from './utilities';
 import { IConfigOption } from './config';
 import { CCON, decodeCCONBinary } from '../../serialization/ccon';
 import type { AssetManager } from './asset-manager';
 
 export type DownloadHandler = (url: string, options: Record<string, any>, onComplete: ((err: Error | null, data?: any) => void)) => void;
 
+/** Shared intent inherited by all requests of one explicit prefetch operation. */
+export interface IDownloadContext {
+    cancelled?: boolean;
+    foreground?: boolean;
+}
+
+interface IDownloadConsumer {
+    options: Record<string, any>;
+    callback?: ((err: Error | null, data?: any) => void);
+}
+
 interface IDownloadRequest {
     id: string;
     priority: number;
     url: string;
     options: Record<string, any>;
-    done: ((err: Error | null, data?: any) => void);
     handler: DownloadHandler;
+    consumers: IDownloadConsumer[];
+    maxConcurrency: number;
+    maxRequestsPerFrame: number;
+    maxRetryCount: number;
+    retries: number;
+    state: 'queued' | 'running' | 'retry';
+    container: boolean;
+    generation: number;
+    active: boolean;
+    background: boolean;
+    order: number;
 }
 
 const REGEX = /^(?:\w+:\/\/|\.+\/).+/;
@@ -77,9 +98,9 @@ const downloadCCONB = (url: string, options: Record<string, any>, onComplete: ((
             onComplete(err as Error);
         }
     };
-    downloader._downloadArrayBuffer(url.replace('.cconb', '.bin'), options, (err, arrayBuffer: ArrayBuffer): void => {
+    downloader.downloadArrayBuffer(`${url}@bin`, url.replace('.cconb', '.bin'), { ...options, maxRetryCount: 0, __cacheDownloadedFile__: false }, (err, arrayBuffer: ArrayBuffer): void => {
         if (err) {
-            downloader._downloadArrayBuffer(url, options, (err, arrayBuffer: ArrayBuffer): void => {
+            downloader.downloadArrayBuffer(`${url}@cconb`, url, { ...options, maxRetryCount: 0, __cacheDownloadedFile__: false }, (err, arrayBuffer: ArrayBuffer): void => {
                 if (err) {
                     onComplete(err);
                     return;
@@ -112,7 +133,9 @@ const downloadBundle = (nameOrUrl: string, options: Record<string, any>, onCompl
     const config = `${url}/config.${version ? `${version}.` : ''}json`;
     let out: IConfigOption | null = null;
     let error: Error | null = null;
-    downloadJson(config, options, (err, response): void => {
+    downloader.downloadWithHandler(config, config, {
+        ...options, maxRetryCount: 0, __cacheDownloadedFile__: false,
+    }, downloader._downloadJson, (err, response): void => {
         error = err || error;
         out = response as IConfigOption;
         if (out) { out.base = `${url}/`; }
@@ -122,13 +145,19 @@ const downloadBundle = (nameOrUrl: string, options: Record<string, any>, onCompl
     });
 
     const jspath = `${url}/index.${version ? `${version}.` : ''}js`;
-    downloadScript(jspath, options, (err): void => {
+    downloader.downloadWithHandler(jspath, jspath, {
+        ...options, maxRetryCount: 0, __cacheDownloadedFile__: false,
+    }, downloader.downloadScript, (err): void => {
         error = err || error;
         if (++count === 2) {
             onComplete(error, out);
         }
     });
 };
+
+// These handlers only compose leaf requests; the leaf transfers own all scheduler slots.
+(downloadBundle as DownloadHandler & { __downloadContainer__: boolean }).__downloadContainer__ = true;
+(downloadCCONB as DownloadHandler & { __downloadContainer__: boolean }).__downloadContainer__ = true;
 
 /**
  * @en
@@ -159,6 +188,72 @@ export class Downloader {
      * 下载时的最大并发数。
      */
     public maxConcurrency = 15;
+
+    /** Maximum background leaf transfers. One global slot is always reserved for foreground use. */
+    public get maxBackgroundConcurrency (): number { return this._maxBackgroundConcurrency; }
+    public set maxBackgroundConcurrency (value: number) {
+        if (!Number.isFinite(value) || value < 0 || Math.floor(value) !== value) {
+            throw new Error('maxBackgroundConcurrency must be a non-negative integer');
+        }
+        this._maxBackgroundConcurrency = value;
+        this._queueDirty = true;
+        this._handleQueue();
+    }
+
+    /** Network/application policy gate. It never aborts already started transfers. */
+    public get backgroundEnabled (): boolean { return this._backgroundEnabled; }
+    public set backgroundEnabled (value: boolean) {
+        this._backgroundEnabled = !!value;
+        this._queueDirty = true;
+        this._handleQueue();
+    }
+
+    public promoteDownloadContext (context: IDownloadContext): void {
+        context.foreground = true;
+        this._intentDirty = true;
+        this._handleQueue();
+    }
+
+    public cancelDownloadContext (context: IDownloadContext): void {
+        context.cancelled = true;
+        this._intentDirty = true;
+        this._handleQueue();
+    }
+
+    /** Add a consumer to an existing shared pack request without starting a new transfer. @engineInternal */
+    public joinDownload (id: string, options: Record<string, any>): void {
+        const request = this._downloading.get(id);
+        if (!request) { return; }
+        request.consumers.push({ options });
+        request.priority = Math.max(request.priority, options.priority || 0);
+        request.maxConcurrency = Math.max(request.maxConcurrency, options.maxConcurrency === undefined ? this.maxConcurrency : options.maxConcurrency);
+        request.maxRequestsPerFrame = Math.max(request.maxRequestsPerFrame, options.maxRequestsPerFrame === undefined ? this.maxRequestsPerFrame : options.maxRequestsPerFrame);
+        this._refreshRequestIntent(request);
+        if (request.container) { this._intentDirty = true; }
+        if (request.state === 'queued') { this._queueDirty = true; }
+        this._handleQueue();
+    }
+
+    /** Byte-oriented leaf request, including native binary packs. @engineInternal */
+    public downloadArrayBuffer (id: string, url: string, options: Record<string, any>, onComplete: ((err: Error | null, data?: any) => void)): void {
+        this.downloadWithHandler(id, url, options, this._downloadArrayBuffer, onComplete);
+    }
+
+    /**
+     * Run an internal loader handler through the same shared queue. This keeps
+     * Bundle config/script loading independent from user-registered asset
+     * handlers while preserving one physical transfer scheduler.
+     * @engineInternal
+     */
+    public downloadWithHandler (
+        id: string,
+        url: string,
+        options: Record<string, any>,
+        handler: DownloadHandler,
+        onComplete: ((err: Error | null, data?: any) => void),
+    ): void {
+        this._download(id, url, options, onComplete, handler);
+    }
 
     /**
      * @en
@@ -304,9 +399,19 @@ export class Downloader {
         default: downloadText,
     };
 
-    private _downloading = new Cache<((err: Error | null, data?: any) => void)[]>();
-    private _queue: IDownloadRequest[] = [];
+    private _downloading = new Cache<IDownloadRequest>();
+    private _queue: Array<IDownloadRequest | null> = [];
     private _queueDirty = false;
+    private _queueHasHoles = false;
+    private _intentDirty = false;
+    private _maxBackgroundConcurrency = 1;
+    private _backgroundEnabled = true;
+    private _generation = 0;
+    private _handlingQueue = false;
+    private _foregroundNum = 0;
+    private _backgroundNum = 0;
+    private _queuedContainers = 0;
+    private _queueOrder = 0;
     // the number of loading thread
     private _totalNum = 0;
     // the number of request that launched in this period
@@ -323,8 +428,20 @@ export class Downloader {
      * @engineInternal
      */
     public init (remoteServerAddress = '', bundleVers: Record<string, string> = {}, remoteBundles: string[] = []): void {
+        this._generation++;
         this._downloading.clear();
         this._queue.length = 0;
+        this._queueDirty = false;
+        this._queueHasHoles = false;
+        this._intentDirty = false;
+        this._foregroundNum = 0;
+        this._backgroundNum = 0;
+        this._queuedContainers = 0;
+        this._queueOrder = 0;
+        this._totalNum = 0;
+        this._totalNumThisPeriod = 0;
+        this._lastDate = -1;
+        this._checkNextPeriod = false;
         this._remoteServerAddress = remoteServerAddress;
         this.bundleVers = bundleVers;
         this.remoteBundles = remoteBundles;
@@ -399,75 +516,53 @@ export class Downloader {
      *      onComplete: (err) => console.log(err));
      */
     public download (id: string, url: string, type: string, options: Record<string, any>, onComplete: ((err: Error | null, data?: any) => void)): void {
-        // if it is downloaded, don't download again
+        this._download(id, url, options, onComplete, this._downloaders[type] || this._downloaders.default);
+    }
+
+    private _download (
+        id: string,
+        url: string,
+        options: Record<string, any>,
+        onComplete: ((err: Error | null, data?: any) => void),
+        handler: DownloadHandler,
+    ): void {
+        if (!this._isConsumerActive(options)) {
+            onComplete(this._cancelledError());
+            return;
+        }
         const file = files.get(id);
         if (file) {
             onComplete(null, file);
             return;
         }
-
-        const downloadCallbacks = this._downloading.get(id);
-        if (downloadCallbacks) {
-            downloadCallbacks.push(onComplete);
-            const request = this._queue.find((x): boolean => x.id === id);
-            if (!request) { return; }
-            const priority: number = options.priority || 0;
-            if (request.priority < priority) {
-                request.priority = priority;
-                this._queueDirty = true;
-            }
+        const current = this._downloading.get(id);
+        if (current) {
+            current.consumers.push({ options, callback: onComplete });
+            current.priority = Math.max(current.priority, options.priority || 0);
+            current.maxConcurrency = Math.max(current.maxConcurrency, options.maxConcurrency === undefined ? this.maxConcurrency : options.maxConcurrency);
+            current.maxRequestsPerFrame = Math.max(current.maxRequestsPerFrame, options.maxRequestsPerFrame === undefined ? this.maxRequestsPerFrame : options.maxRequestsPerFrame);
+            this._refreshRequestIntent(current);
+            if (current.container) { this._intentDirty = true; }
+            if (current.state === 'queued') { this._queueDirty = true; }
+            this._handleQueue();
             return;
         }
-
-        // if download fail, should retry
-        const maxRetryCount = typeof options.maxRetryCount !== 'undefined' ? options.maxRetryCount as number : this.maxRetryCount;
-        const maxConcurrency = typeof options.maxConcurrency !== 'undefined' ? options.maxConcurrency as number : this.maxConcurrency;
-        const maxRequestsPerFrame = typeof options.maxRequestsPerFrame !== 'undefined' ? options.maxRequestsPerFrame as number : this.maxRequestsPerFrame;
-        const handler = this._downloaders[type] || this._downloaders.default;
-
-        const process: RetryFunction = (index, callback): void => {
-            if (index === 0) {
-                this._downloading.add(id, [onComplete]);
-            }
-
-            if (!this.limited) {
-                handler(urlAppendTimestamp(url, this.appendTimeStamp), options, callback);
-                return;
-            }
-
-            // refresh
-            this._updateTime();
-
-            const done: ((err: Error | null, data?: any) => void) = (err, data): void => {
-                // when finish downloading, update _totalNum
-                this._totalNum--;
-                this._handleQueueInNextFrame(maxConcurrency, maxRequestsPerFrame);
-                callback(err, data);
-            };
-
-            if (this._totalNum < maxConcurrency && this._totalNumThisPeriod < maxRequestsPerFrame) {
-                handler(urlAppendTimestamp(url, this.appendTimeStamp), options, done);
-                this._totalNum++;
-                this._totalNumThisPeriod++;
-            } else {
-                // when number of request up to limitation, cache the rest
-                this._queue.push({ id, priority: options.priority || 0, url, options, done, handler });
-                this._queueDirty = true;
-
-                if (this._totalNum < maxConcurrency) { this._handleQueueInNextFrame(maxConcurrency, maxRequestsPerFrame); }
-            }
+        const request: IDownloadRequest = {
+            id, url, options: { ...options }, priority: options.priority || 0, handler,
+            consumers: [{ options, callback: onComplete }],
+            maxConcurrency: options.maxConcurrency === undefined ? this.maxConcurrency : options.maxConcurrency,
+            maxRequestsPerFrame: options.maxRequestsPerFrame === undefined ? this.maxRequestsPerFrame : options.maxRequestsPerFrame,
+            maxRetryCount: options.maxRetryCount === undefined ? this.maxRetryCount : options.maxRetryCount,
+            retries: 0, state: 'queued',
+            container: !!(handler as DownloadHandler & { __downloadContainer__?: boolean }).__downloadContainer__,
+            generation: this._generation, active: false, background: true, order: this._queueOrder++,
         };
-
-        // when retry finished, invoke callbacks
-        const finale = (err: Error | null, result: any): void => {
-            if (!err) { files.add(id, result); }
-            const callbacks = this._downloading.remove(id) as ((err: Error | null, data?: any) => void)[];
-            for (let i = 0, l = callbacks.length; i < l; i++) {
-                callbacks[i](err, result);
-            }
-        };
-
-        retry(process, maxRetryCount, this.retryInterval, finale);
+        this._downloading.add(id, request);
+        this._refreshRequestIntent(request);
+        this._queue.push(request);
+        if (request.container) { this._queuedContainers++; }
+        this._queueDirty = true;
+        this._handleQueue(request);
     }
 
     /**
@@ -496,33 +591,257 @@ export class Downloader {
         }
     }
 
-    // handle the rest request in next period
-    private _handleQueue (maxConcurrency: number, maxRequestsPerFrame: number): void {
-        this._checkNextPeriod = false;
-        this._updateTime();
-        while (this._queue.length > 0 && this._totalNum < maxConcurrency && this._totalNumThisPeriod < maxRequestsPerFrame) {
-            if (this._queueDirty) {
-                this._queue.sort((a, b): number => a.priority - b.priority);
-                this._queueDirty = false;
+    private _cancelledError (): Error {
+        const error = new Error('Download operation cancelled');
+        error.name = 'DownloadCancelledError';
+        return error;
+    }
+
+    private _isConsumerActive (options: Record<string, any>): boolean {
+        if (options.__downloadParent) { return this._hasConsumer(options.__downloadParent as IDownloadRequest); }
+        return !options.downloadContext || !options.downloadContext.cancelled;
+    }
+
+    private _hasConsumer (request: IDownloadRequest): boolean {
+        return request.consumers.some(({ options }): boolean => this._isConsumerActive(options));
+    }
+
+    private _isBackgroundConsumer (options: Record<string, any>): boolean {
+        if (options.__downloadParent) { return this._isBackground(options.__downloadParent as IDownloadRequest); }
+        return options.downloadClass === 'background' && !(options.downloadContext && options.downloadContext.foreground);
+    }
+
+    private _isBackground (request: IDownloadRequest): boolean {
+        return request.consumers.every(({ options }): boolean => !this._isConsumerActive(options) || this._isBackgroundConsumer(options));
+    }
+
+    private _effectiveValue (request: IDownloadRequest, field: 'maxConcurrency' | 'maxRequestsPerFrame' | 'priority'): number {
+        let value = request[field];
+        for (const { options } of request.consumers) {
+            const parent = options.__downloadParent as IDownloadRequest | undefined;
+            if (parent && this._isConsumerActive(options)) {
+                value = Math.max(value, this._effectiveValue(parent, field));
             }
-            const request = this._queue.pop();
-            if (!request) {
-                break;
+        }
+        return value;
+    }
+
+    private _refreshRequestIntent (request: IDownloadRequest): void {
+        if (request.active && !request.background) { this._foregroundNum--; }
+        if (request.state === 'running' && !request.container && request.background) { this._backgroundNum--; }
+        request.active = this._hasConsumer(request);
+        request.background = this._isBackground(request);
+        if (request.active && !request.background) { this._foregroundNum++; }
+        if (request.state === 'running' && !request.container && request.background) { this._backgroundNum++; }
+    }
+
+    // Context changes can affect several consumers and nested coordinators. Recompute
+    // only for those explicit changes, never once per ordinary enqueue/completion.
+    private _refreshIntents (): void {
+        this._intentDirty = false;
+        this._foregroundNum = 0;
+        this._backgroundNum = 0;
+        this._downloading.forEach((request): void => {
+            request.active = this._hasConsumer(request);
+            request.background = this._isBackground(request);
+            if (request.active && !request.background) { this._foregroundNum++; }
+            if (request.state === 'running' && !request.container && request.background) { this._backgroundNum++; }
+        });
+        this._queueDirty = true;
+        this._downloading.forEach((request): void => {
+            if (request.state === 'retry' && !request.active) {
+                this._finishRequest(request, this._cancelledError());
             }
+        });
+    }
+
+    private _backgroundBlocked (): boolean {
+        return !this._backgroundEnabled || this._foregroundNum > 0
+            || this._backgroundNum >= Math.min(this._maxBackgroundConcurrency, Math.max(0, this.maxConcurrency - 1));
+    }
+
+    private _canStart (request: IDownloadRequest): boolean {
+        if (request.container) { return true; }
+        if (request.background && this._backgroundBlocked()) { return false; }
+        return !this.limited || (this._totalNum < Math.min(this.maxConcurrency, this._effectiveValue(request, 'maxConcurrency'))
+            && this._totalNumThisPeriod < Math.min(this.maxRequestsPerFrame, this._effectiveValue(request, 'maxRequestsPerFrame')));
+    }
+
+    private _startRequest (request: IDownloadRequest): void {
+        request.state = 'running';
+        if (!request.container) {
             this._totalNum++;
             this._totalNumThisPeriod++;
-            request.handler(urlAppendTimestamp(request.url, this.appendTimeStamp), request.options, request.done);
+            if (request.background) { this._backgroundNum++; }
         }
-
-        this._handleQueueInNextFrame(maxConcurrency, maxRequestsPerFrame);
+        let called = false;
+        const done = (err: Error | null, data?: any): void => {
+            if (called || request.generation !== this._generation) { return; }
+            called = true;
+            if (!request.container) {
+                this._totalNum--;
+                if (request.background) { this._backgroundNum--; }
+            }
+            try {
+                if (err && this._hasConsumer(request) && request.retries < request.maxRetryCount) {
+                    request.retries++;
+                    request.state = 'retry';
+                    setTimeout((): void => {
+                        if (request.generation !== this._generation || this._downloading.get(request.id) !== request) { return; }
+                        request.state = 'queued';
+                        this._queue.push(request);
+                        if (request.container) { this._queuedContainers++; }
+                        this._queueDirty = true;
+                        this._handleQueue();
+                    }, this.retryInterval);
+                } else {
+                    this._finishRequest(request, err, data);
+                }
+            } finally {
+                this._handleQueue();
+            }
+        };
+        try {
+            const handlerOptions = request.container ? {
+                ...request.options, downloadContext: undefined, __downloadParent: request,
+            } : request.options;
+            request.handler(urlAppendTimestamp(request.url, this.appendTimeStamp), handlerOptions, done);
+        } catch (error) {
+            done(error as Error);
+        }
     }
 
-    private _handleQueueInNextFrame (maxConcurrency: number, maxRequestsPerFrame: number): void {
-        if (!this._checkNextPeriod && this._queue.length > 0) {
-            misc.callInNextTick(this._handleQueue.bind(this), maxConcurrency, maxRequestsPerFrame);
-            this._checkNextPeriod = true;
+    private _finishRequest (request: IDownloadRequest, err: Error | null, data?: any): void {
+        this._downloading.remove(request.id);
+        if (request.active && !request.background) { this._foregroundNum--; }
+        request.active = false;
+        if (!err && request.options.__cacheDownloadedFile__ !== false) { files.add(request.id, data); }
+        const consumers = request.consumers.slice();
+        request.consumers.length = 0;
+        let callbackError: unknown;
+        for (const consumer of consumers) {
+            if (consumer.callback) {
+                try {
+                    consumer.callback(err, data);
+                } catch (error) {
+                    callbackError = callbackError || error;
+                }
+            }
+        }
+        if (callbackError) {
+            error(`[Downloader] download callback failed for ${request.id}`, callbackError);
         }
     }
+
+    private _compactQueue (): void {
+        if (!this._queueHasHoles) { return; }
+        let write = 0;
+        for (let read = 0; read < this._queue.length; read++) {
+            const request = this._queue[read];
+            if (request) { this._queue[write++] = request; }
+        }
+        this._queue.length = write;
+        this._queueHasHoles = false;
+    }
+
+    private _sortQueue (): void {
+        this._compactQueue();
+        this._queue.sort((a, b): number => {
+            if (a!.active !== b!.active) { return a!.active ? -1 : 1; }
+            if (a!.container !== b!.container) { return a!.container ? 1 : -1; }
+            if (a!.background !== b!.background) { return a!.background ? -1 : 1; }
+            // Preserve the official queue's same-priority LIFO dispatch order.
+            return this._effectiveValue(a!, 'priority') - this._effectiveValue(b!, 'priority') || a!.order - b!.order;
+        });
+        this._queueDirty = false;
+    }
+
+    private _removeQueued (index: number, request: IDownloadRequest): void {
+        if (index === this._queue.length - 1) { this._queue.pop(); }
+        else {
+            this._queue[index] = null;
+            this._queueHasHoles = true;
+        }
+        if (request.container) { this._queuedContainers--; }
+    }
+
+    private _handleQueueInNextFrame (): void {
+        if (this._checkNextPeriod) { return; }
+        this._checkNextPeriod = true;
+        const generation = this._generation;
+        misc.callInNextTick((): void => {
+            if (generation !== this._generation) { return; }
+            this._checkNextPeriod = false;
+            this._handleQueue();
+        });
+    }
+
+    // One dirty-sorted queue for every leaf transfer. A synchronous completion
+    // continues this traversal instead of searching the entire cache/queue again.
+    private _handleQueue (added?: IDownloadRequest): void {
+        if (this._handlingQueue) { return; }
+        this._updateTime();
+        if (added && !added.container && added.background && !this._intentDirty
+            && this._queuedContainers === 0 && this._backgroundBlocked()) { return; }
+        if (added && !added.container && !this._intentDirty && this._queuedContainers === 0 && this.limited) {
+            if (this._totalNum >= this.maxConcurrency) { return; }
+            if (this._totalNumThisPeriod >= this.maxRequestsPerFrame) {
+                this._handleQueueInNextFrame();
+                return;
+            }
+        }
+        this._handlingQueue = true;
+        try {
+            // Coordinators consume no transport slot. Unfold a newly appended
+            // coordinator without sorting a large, paused leaf backlog each time.
+            if (added?.container && !this._intentDirty && this._queue[this._queue.length - 1] === added) {
+                this._removeQueued(this._queue.length - 1, added);
+                this._startRequest(added);
+                if (!this._intentDirty && this._queuedContainers === 0 && this._foregroundNum === 0
+                    && this._backgroundBlocked()) { return; }
+            }
+            let cursor = this._queue.length - 1;
+            let needsFrame = false;
+            while (cursor >= 0 || this._intentDirty || this._queueDirty) {
+                if (this._intentDirty) { this._refreshIntents(); }
+                if (this._queueDirty) {
+                    this._sortQueue();
+                    cursor = this._queue.length - 1;
+                }
+                if (cursor < 0) { break; }
+                const request = this._queue[cursor];
+                if (!request) { cursor--; continue; }
+                if (!request.active) {
+                    this._removeQueued(cursor--, request);
+                    this._finishRequest(request, this._cancelledError());
+                    continue;
+                }
+                if (!request.container) {
+                    // Remaining entries are leaves, ordered foreground first.
+                    if (request.background && this._backgroundBlocked()) { break; }
+                    if (this.limited && this._totalNum >= this.maxConcurrency) { break; }
+                }
+                if (this._canStart(request)) {
+                    this._removeQueued(cursor--, request);
+                    this._startRequest(request);
+                    continue;
+                }
+                if (this._totalNum < Math.min(this.maxConcurrency, this._effectiveValue(request, 'maxConcurrency'))
+                    && this._totalNumThisPeriod >= Math.min(this.maxRequestsPerFrame, this._effectiveValue(request, 'maxRequestsPerFrame'))) {
+                    needsFrame = true;
+                    if (this._totalNumThisPeriod >= this.maxRequestsPerFrame) { break; }
+                }
+                cursor--;
+            }
+            // Only a frame budget requires a timer. Slots, gates and intent
+            // changes wake the same queue through their existing completion/API.
+            if (needsFrame) { this._handleQueueInNextFrame(); }
+        } finally {
+            this._compactQueue();
+            this._handlingQueue = false;
+        }
+    }
+
 }
 const downloader = Downloader.instance;
 export default Downloader.instance;

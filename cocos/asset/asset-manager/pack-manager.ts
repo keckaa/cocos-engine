@@ -259,6 +259,7 @@ export class PackManager {
             const req = this._loading.get(loadingPack.uuid);
             assertIsTrue(req);
             req.push({ onComplete, id: item.id });
+            downloader.joinDownload(loadingPack.uuid, item.options);
             return;
         }
 
@@ -300,8 +301,7 @@ export class PackManager {
             });
         };
         if (pack.ext === '.bin') {
-            // FIXME _downloadArrayBuffer is not a public API
-            downloader._downloadArrayBuffer(url, item.options, done);
+            downloader.downloadArrayBuffer(pack.uuid, url, { ...item.options, __cacheDownloadedFile__: false }, done);
         } else if (pack.ext === '.json') {
             downloader.download(pack.uuid, url, pack.ext, item.options, done);
         } else {

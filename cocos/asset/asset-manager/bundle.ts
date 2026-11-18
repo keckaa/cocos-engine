@@ -167,6 +167,18 @@ export default class Bundle {
         return this._config.getSceneInfo(name);
     }
 
+    /** Returns this bundle's official scene entries without exposing the mutable config cache. */
+    public getSceneInfos (): ISceneInfo[] {
+        const infos: ISceneInfo[] = [];
+        this._config.scenes.forEach((info): void => {
+            infos.push({
+                ...info,
+                ...(info.packs ? { packs: info.packs.map((pack) => ({ ...pack, packedUuids: pack.packedUuids.slice() })) } : {}),
+            });
+        });
+        return infos;
+    }
+
     /**
      * @en
      * Initializes this bundle with options.

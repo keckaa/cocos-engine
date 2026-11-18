@@ -203,7 +203,9 @@ function downloadBundle (nameOrUrl, options, onComplete) {
         }
     const config = `${url}/cc.config.${version ? `${version}.` : ''}json`;
     options.__cacheBundleRoot__ = bundleName;
-    downloadJson(config, options, (err, response) => {
+    downloader.downloadWithHandler(config, config, {
+        ...options, maxRetryCount: 0, __cacheDownloadedFile__: false,
+    }, downloadJson, (err, response) => {
         if (err) {
             onComplete(err, null);
             return;
@@ -213,7 +215,9 @@ function downloadBundle (nameOrUrl, options, onComplete) {
 
         if (out.hasPreloadScript) {
             const js = `${url}/index.${version ? `${version}.` : ''}${out.encrypted ? 'jsc' : `js`}`;
-            downloadScript(js, options, (err) => {
+            downloader.downloadWithHandler(js, js, {
+                ...options, maxRetryCount: 0, __cacheDownloadedFile__: false,
+            }, downloadScript, (err) => {
                 if (err) {
                     onComplete(err, null);
                     return;
@@ -225,6 +229,9 @@ function downloadBundle (nameOrUrl, options, onComplete) {
         }
     });
 }
+
+// Bundle is a coordinator. Its config/script leaf requests own the actual transfer slots.
+downloadBundle.__downloadContainer__ = true;
 
 function downloadArrayBuffer (url, options, onComplete) {
     download(url, parseArrayBuffer, options, options.onFileProgress, onComplete);

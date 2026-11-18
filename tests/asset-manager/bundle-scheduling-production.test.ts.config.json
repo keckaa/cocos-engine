@@ -1,0 +1,7 @@
+{
+    "constantOverrides": {
+        "TEST": true,
+        "EDITOR_NOT_IN_PREVIEW": false,
+        "BUILD": true
+    }
+}
