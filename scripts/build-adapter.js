@@ -17,9 +17,16 @@ const engineRoot = ps.join(__dirname, '..');
 (async function bundleAdapter () {
     try {
         console.time('Bundle Adapter');
-        await bundleNativeAdapter();
-        await bundleMinigameAdapter();
-        await bundleRuntimeAdapter();
+        const args = process.argv.slice(2);
+        if (args.length === 1 && args[0] === '--native-engine-only') {
+            await bundleNativeEngineAdapter();
+        } else if (args.length === 0) {
+            await bundleNativeAdapter();
+            await bundleMinigameAdapter();
+            await bundleRuntimeAdapter();
+        } else {
+            throw new Error('Usage: npm run build:adapter -- [--native-engine-only]');
+        }
         console.timeEnd('Bundle Adapter');
         process.exit(0);
     } catch (e) {
@@ -34,12 +41,15 @@ function getPlatformsFromPath (path) {
     return platforms;
 }
 
-async function bundleNativeAdapter () {
-    console.log(green('\nBundling native adapter'));
-    // bundle engine-adapter.js
+async function bundleNativeEngineAdapter () {
     const engineAdapterEntry = normalizePath(ps.join(engineRoot, 'platforms/native/engine/index.js'));
     const engineAdapterOutput = normalizePath(ps.join(engineRoot, 'bin/adapter/native/engine-adapter.js'));
     await bundle(engineAdapterEntry, engineAdapterOutput, true, 'chrome 80');
+}
+
+async function bundleNativeAdapter () {
+    console.log(green('\nBundling native adapter'));
+    await bundleNativeEngineAdapter();
 
     // bundle web-adapter.js
     const webAdapterEntry = normalizePath(ps.join(engineRoot, 'platforms/native/builtin/index.js'));

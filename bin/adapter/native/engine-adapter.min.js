@@ -102,6 +102,10 @@ if (jsb.AssetsManager) {
   jsb.EventAssetsManager.UPDATE_FINISHED = 8;
   jsb.EventAssetsManager.UPDATE_FAILED = 9;
   jsb.EventAssetsManager.ERROR_DECOMPRESS = 10;
+  jsb.EventAssetsManager.DOWNLOAD_STARTED = 11;
+  jsb.EventAssetsManager.DOWNLOAD_SUCCEEDED = 12;
+  jsb.EventAssetsManager.DOWNLOAD_FAILED = 13;
+  jsb.EventAssetsManager.DOWNLOAD_INTERRUPTED = 14;
 }
 
 },{}],3:[function(require,module,exports){
@@ -1878,7 +1882,11 @@ function downloadBundle(nameOrUrl, options, onComplete) {
   }
   const config = `${url}/cc.config.${version ? `${version}.` : ''}json`;
   options.__cacheBundleRoot__ = bundleName;
-  downloadJson(config, options, (err, response) => {
+  downloader.downloadWithHandler(config, config, {
+    ...options,
+    maxRetryCount: 0,
+    __cacheDownloadedFile__: false
+  }, downloadJson, (err, response) => {
     if (err) {
       onComplete(err, null);
       return;
@@ -1887,7 +1895,11 @@ function downloadBundle(nameOrUrl, options, onComplete) {
     out && (out.base = `${url}/`);
     if (out.hasPreloadScript) {
       const js = `${url}/index.${version ? `${version}.` : ''}${out.encrypted ? 'jsc' : `js`}`;
-      downloadScript(js, options, err => {
+      downloader.downloadWithHandler(js, js, {
+        ...options,
+        maxRetryCount: 0,
+        __cacheDownloadedFile__: false
+      }, downloadScript, err => {
         if (err) {
           onComplete(err, null);
           return;
@@ -1899,6 +1911,9 @@ function downloadBundle(nameOrUrl, options, onComplete) {
     }
   });
 }
+
+// Bundle is a coordinator. Its config/script leaf requests own the actual transfer slots.
+downloadBundle.__downloadContainer__ = true;
 function downloadArrayBuffer(url, options, onComplete) {
   download(url, parseArrayBuffer, options, options.onFileProgress, onComplete);
 }
@@ -4192,6 +4207,19 @@ const cacheManager = require('./jsb-cache-manager');
       }
     }
   };
+  const nativeSkeletonProto = spine.SkeletonRenderer && spine.SkeletonRenderer.prototype;
+  if (nativeSkeletonProto && typeof nativeSkeletonProto.trySetSlotTextureRegion === 'function' && typeof nativeSkeletonProto.clearSlotTextureOverride === 'function') {
+    skeleton.trySetSlotTextureRegion = function (slotName, attachmentName, texture, x, y, width, height, rotated) {
+      const renderer = this._nativeSkeleton;
+      return !!renderer && !this.isAnimationCached() && texture instanceof cc.Texture2D && renderer.trySetSlotTextureRegion(slotName, attachmentName, texture, x, y, width, height, rotated);
+    };
+    skeleton.clearSlotTextureOverride = function (slotName) {
+      const renderer = this._nativeSkeleton;
+      if (renderer && typeof renderer.clearSlotTextureOverride === 'function') {
+        renderer.clearSlotTextureOverride(slotName);
+      }
+    };
+  }
   skeleton.setSlotTexture = function (slotName, tex2d, createNew) {
     if (this.isAnimationCached()) {
       console.error(`Cached mode can't change texture of slot`);
