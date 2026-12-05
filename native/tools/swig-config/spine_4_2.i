@@ -53,6 +53,8 @@ using namespace spine;
 
 %ignore cc::SkeletonDataInfo;
 %ignore cc::SlotCacheInfo;
+%ignore cc::SkeletonRenderer::trySetSlotTextureRegion;
+%ignore cc::SkeletonRenderer::clearSlotTextureOverride;
 %ignore cc::SkeletonRenderer::create;
 %ignore cc::SkeletonRenderer::initWithJsonFile;
 %ignore cc::SkeletonRenderer::initWithBinaryFile;

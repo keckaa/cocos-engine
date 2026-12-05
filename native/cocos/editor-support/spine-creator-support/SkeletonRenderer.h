@@ -63,6 +63,8 @@ struct SlotCacheInfo {
     bool isOwner{false};
     spine::Attachment *attachment{nullptr};
     AttachmentVertices *attachmentVertices{nullptr};
+    spine::Attachment *sourceAttachment{nullptr};
+    cc::Texture2D *retainedTexture{nullptr};
 };
 
 /** Draws a skeleton.
@@ -167,6 +169,9 @@ public:
     void setMaterial(cc::Material *material);
     void setRenderEntity(cc::RenderEntity *entity);
     void setSlotTexture(const std::string &slotName, cc::Texture2D *tex2d, bool createAttachment);
+    bool trySetSlotTextureRegion(const std::string &slotName, const std::string &attachmentName, cc::Texture2D *texture,
+                                 int32_t x, int32_t y, int32_t width, int32_t height, bool rotated);
+    void clearSlotTextureOverride(const std::string &slotName);
 
 protected:
     void setSkeletonData(spine::SkeletonData *skeletonData, bool ownsSkeletonData);

@@ -206,6 +206,7 @@ void SkeletonRenderer::releaseSlotCacheInfo(SlotCacheInfo &info) {
         delete info.attachmentVertices;
         info.attachmentVertices = nullptr;
     }
+    CC_SAFE_RELEASE_NULL(info.retainedTexture);
 }
 
 void SkeletonRenderer::initWithUUID(const std::string &uuid) {
@@ -470,8 +471,11 @@ void SkeletonRenderer::render(float /*deltaTime*/) {
 
         auto iter = _slotTextureSet.find(slot);
         if (iter != _slotTextureSet.end()) {
-            tmpAttachment = iter->second.attachment;
-            attachmentVertices = iter->second.attachmentVertices;
+            const auto &overrideInfo = iter->second;
+            if (!overrideInfo.sourceAttachment || overrideInfo.sourceAttachment == tmpAttachment) {
+                tmpAttachment = overrideInfo.attachment;
+                attachmentVertices = overrideInfo.attachmentVertices;
+            }
         }
         if (tmpAttachment->getRTTI().isExactly(RegionAttachment::rtti)) {
             auto *attachment = dynamic_cast<RegionAttachment *>(tmpAttachment);
@@ -1166,6 +1170,91 @@ cc::Material *SkeletonRenderer::requestMaterial(uint16_t blendSrc, uint16_t blen
         _materialCaches[key] = materialInstance;
     }
     return _materialCaches[key];
+}
+
+bool SkeletonRenderer::trySetSlotTextureRegion(const std::string &slotName, const std::string &attachmentName,
+                                              cc::Texture2D *texture, int32_t x, int32_t y,
+                                              int32_t width, int32_t height, bool rotated) {
+#if CC_USE_SPINE_3_8
+    if (!_skeleton || !texture || !texture->getGFXTexture() || x < 0 || y < 0 || width <= 0 || height <= 0) {
+        return false;
+    }
+    const int32_t textureWidth = static_cast<int32_t>(texture->getWidth());
+    const int32_t textureHeight = static_cast<int32_t>(texture->getHeight());
+    const int32_t packedWidth = rotated ? height : width;
+    const int32_t packedHeight = rotated ? width : height;
+    if (packedWidth > textureWidth - x || packedHeight > textureHeight - y) {
+        return false;
+    }
+    auto *slot = _skeleton->findSlot(slotName.c_str());
+    if (!slot) return false;
+    auto *source = _skeleton->getAttachment(slot->getData().getIndex(), attachmentName.c_str());
+    if (!source || !source->getRTTI().isExactly(RegionAttachment::rtti)) {
+        return false;
+    }
+    auto *sourceVertices = getAttachmentVertices(source);
+    if (!sourceVertices) return false;
+
+    auto *region = static_cast<RegionAttachment *>(source->copy());
+    const float left = static_cast<float>(x) / textureWidth;
+    const float top = static_cast<float>(y) / textureHeight;
+    const float right = static_cast<float>(x + packedWidth) / textureWidth;
+    const float bottom = static_cast<float>(y + packedHeight) / textureHeight;
+    // Creator's rotated SpriteFrame uses the opposite corner order from a Spine atlas region.
+    if (rotated) {
+        region->setUVs(right, bottom, left, top, true);
+    } else {
+        region->setUVs(left, top, right, bottom, false);
+    }
+    const float regionWidth = static_cast<float>(width);
+    const float regionHeight = static_cast<float>(height);
+    region->setRegionWidth(regionWidth);
+    region->setRegionHeight(regionHeight);
+    region->setRegionOriginalWidth(regionWidth);
+    region->setRegionOriginalHeight(regionHeight);
+    region->setRegionOffsetX(0);
+    region->setRegionOffsetY(0);
+    region->setWidth(regionWidth);
+    region->setHeight(regionHeight);
+    region->updateOffset();
+
+    auto *vertices = sourceVertices->copy();
+    loopUVCoords(vertices->_triangles->verts, region->getUVs(), 4);
+    auto *middlewareTexture = new middleware::Texture2D();
+    middlewareTexture->addRef();
+    middlewareTexture->setRealTexture(texture);
+    vertices->_texture = middlewareTexture;
+
+    // The slot and texture may be shared by different skeleton instances and draw calls.
+    // Keep an owned geometry copy and a reference to the imported texture for this override.
+    texture->addRef();
+    auto &info = _slotTextureSet[slot];
+    releaseSlotCacheInfo(info);
+    info = {true, region, vertices, source, texture};
+    slot->setAttachment(source);
+    return true;
+#else
+    CC_UNUSED_PARAM(slotName);
+    CC_UNUSED_PARAM(attachmentName);
+    CC_UNUSED_PARAM(texture);
+    CC_UNUSED_PARAM(x);
+    CC_UNUSED_PARAM(y);
+    CC_UNUSED_PARAM(width);
+    CC_UNUSED_PARAM(height);
+    CC_UNUSED_PARAM(rotated);
+    return false;
+#endif
+}
+
+void SkeletonRenderer::clearSlotTextureOverride(const std::string &slotName) {
+    if (!_skeleton) return;
+    auto *slot = _skeleton->findSlot(slotName.c_str());
+    auto iter = _slotTextureSet.find(slot);
+    if (iter != _slotTextureSet.end() && iter->second.sourceAttachment) {
+        auto info = iter->second;
+        _slotTextureSet.erase(iter);
+        releaseSlotCacheInfo(info);
+    }
 }
 
 void SkeletonRenderer::setSlotTexture(const std::string &slotName, cc::Texture2D *tex2d, bool createAttachment) {

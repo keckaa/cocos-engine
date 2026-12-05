@@ -838,6 +838,22 @@ const cacheManager = require('./jsb-cache-manager');
         }
     };
 
+    const nativeSkeletonProto = spine.SkeletonRenderer && spine.SkeletonRenderer.prototype;
+    if (nativeSkeletonProto && typeof nativeSkeletonProto.trySetSlotTextureRegion === 'function'
+        && typeof nativeSkeletonProto.clearSlotTextureOverride === 'function') {
+        skeleton.trySetSlotTextureRegion = function (slotName, attachmentName, texture, x, y, width, height, rotated) {
+            const renderer = this._nativeSkeleton;
+            return !!renderer && !this.isAnimationCached() && texture instanceof cc.Texture2D
+                && renderer.trySetSlotTextureRegion(slotName, attachmentName, texture, x, y, width, height, rotated);
+        };
+        skeleton.clearSlotTextureOverride = function (slotName) {
+            const renderer = this._nativeSkeleton;
+            if (renderer && typeof renderer.clearSlotTextureOverride === 'function') {
+                renderer.clearSlotTextureOverride(slotName);
+            }
+        };
+    }
+
     skeleton.setSlotTexture = function (slotName, tex2d, createNew) {
         if (this.isAnimationCached()) {
             console.error(`Cached mode can't change texture of slot`);
