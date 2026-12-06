@@ -27,6 +27,7 @@
 
 #include <cerrno>
 #include <cstdio>
+#include <memory>
 
 #include "AsyncTaskPool.h"
 #include "base/DeferredReleasePool.h"
@@ -695,17 +696,23 @@ void AssetsManagerEx::prepareUpdateAsync(const PrepareUpdateFinishedCallback &cb
     _downloadResumed = false;
     _downloadedSize.clear();
     _totalEnabled = false;
-    std::function<void(void *)> prepareFinished = [this, cb](void * param) {
+    const auto assetDiffIsEmpty = std::make_shared<bool>(false);
+    std::function<void(void *)> prepareFinished = [this, cb, assetDiffIsEmpty](void * param) {
         CC_UNUSED_PARAM(param);
-        _updateState = State::READY_TO_UPDATE;
-        if (cb) {
-            cb();
+        if (*assetDiffIsEmpty) {
+            // Activate the manifest and dispatch UPDATE_FINISHED on the Cocos thread.
+            finalizeUpdate(true);
+        } else {
+            _updateState = State::READY_TO_UPDATE;
+            if (cb) {
+                cb();
+            }
         }
         this->release();
     };
     this->addRef();
     // If there are many diffMap, it will lead to a very time-consuming run. So here it needs to be executed in a thread.
-    AsyncTaskPool::getInstance()->enqueue(AsyncTaskPool::TaskType::TASK_OTHER, prepareFinished, nullptr, [this]() {
+    AsyncTaskPool::getInstance()->enqueue(AsyncTaskPool::TaskType::TASK_OTHER, prepareFinished, nullptr, [this, assetDiffIsEmpty]() {
         // Temporary manifest exists, previously updating and equals to the remote version, resuming previous download
         if (_tempManifest && _tempManifest->isLoaded() && _tempManifest->isUpdating() && _tempManifest->versionEquals(_remoteManifest)) {
             _tempManifest->saveToFile(_tempManifestPath);
@@ -738,7 +745,7 @@ void AssetsManagerEx::prepareUpdateAsync(const PrepareUpdateFinishedCallback &cb
             // Check difference between local manifest and remote manifest
             std::unordered_map<std::string, Manifest::AssetDiff> diffMap = _localManifest->genDiff(_remoteManifest);
             if (diffMap.empty()) {
-                updateSucceed();
+                *assetDiffIsEmpty = true;
                 return;
             } // Generate download units for all assets that need to be updated or added
             std::string packageUrl = _remoteManifest->getPackageUrl();
@@ -793,6 +800,10 @@ void AssetsManagerEx::startUpdate() {
 }
 
 void AssetsManagerEx::updateSucceed() {
+    finalizeUpdate(false);
+}
+
+void AssetsManagerEx::finalizeUpdate(bool assetDiffIsEmpty) {
     // Set temp manifest's updating
     if (_tempManifest != nullptr) {
         _tempManifest->setUpdating(false);
@@ -805,7 +816,10 @@ void AssetsManagerEx::updateSucceed() {
     }
 
     // 2. Get the delete files
-    std::unordered_map<std::string, Manifest::AssetDiff> diffMap = _localManifest->genDiff(_remoteManifest);
+    std::unordered_map<std::string, Manifest::AssetDiff> diffMap;
+    if (!assetDiffIsEmpty) {
+        diffMap = _localManifest->genDiff(_remoteManifest);
+    }
 
     // 3. merge temporary storage path to storage path so that temporary version turns to cached version
     if (_fileUtils->isDirectoryExist(_tempStoragePath)) {

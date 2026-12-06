@@ -306,6 +306,8 @@ protected:
     void prepareUpdateAsync(const PrepareUpdateFinishedCallback &cb = PrepareUpdateFinishedCallback());
 
 private:
+    void finalizeUpdate(bool assetDiffIsEmpty);
+
     void batchDownload();
 
     // Called when one DownloadUnits finished
