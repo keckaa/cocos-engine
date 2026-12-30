@@ -47,7 +47,7 @@
 #include "states/GLES2Sampler.h"
 
 #if CC_PLATFORM == CC_PLATFORM_ANDROID
-    #include <android/hardware_buffer.h>
+    #include "gfx-base/AndroidNativeVideo.h"
 
     #include <chrono>
     #include <mutex>
@@ -274,7 +274,7 @@ struct GLES2Device::NativeVideoGLESState {
         if (blitter) blitter->destroy(owner);
         imports.clear();
         for (auto *buffer : retiredBuffers) {
-            if (buffer != nullptr) AHardwareBuffer_release(buffer);
+            if (buffer != nullptr) androidVideo::hardwareBuffers().release(buffer);
         }
     }
 
@@ -587,6 +587,7 @@ void GLES2Device::present() {
 
 bool GLES2Device::validateExternalVideoFrame(const ExternalVideoFrame &frame) {
 #if CC_PLATFORM == CC_PLATFORM_ANDROID
+    if (!androidVideo::isSupported()) return false;
     context()->makeCurrent();
     if (frame.sourceType == ExternalVideoFrameSource::ANDROID_SURFACE_TEXTURE) {
         auto *surfaceTexture = static_cast<NativeVideoSurfaceTexture *>(frame.source);
@@ -608,7 +609,8 @@ bool GLES2Device::consumeExternalVideoFrame(
     const ExternalVideoFrame &frame, std::shared_ptr<const void> lifetime) {
 #if CC_PLATFORM == CC_PLATFORM_ANDROID
     std::ignore = lifetime;
-    if (frame.sourceType != ExternalVideoFrameSource::ANDROID_SURFACE_TEXTURE) return false;
+    if (!androidVideo::isSupported()
+        || frame.sourceType != ExternalVideoFrameSource::ANDROID_SURFACE_TEXTURE) return false;
     auto *surfaceTexture = static_cast<NativeVideoSurfaceTexture *>(frame.source);
     if (surfaceTexture == nullptr) return false;
     if (!NativeVideoSurfaceTexture::isPresentationAvailable()) {
@@ -676,7 +678,7 @@ bool GLES2Device::blitExternalVideoFrame(const ExternalVideoFrame &frame, Textur
                 ++it;
             }
         }
-        AHardwareBuffer_release(buffer);
+        androidVideo::hardwareBuffers().release(buffer);
     }
     const double retireMs = nativeVideoElapsedMs(retireStartedAt, NativeVideoPerfClock::now());
 
@@ -770,7 +772,7 @@ bool GLES2Device::blitExternalVideoFrame(const ExternalVideoFrame &frame, Textur
 
 bool GLES2Device::queueExternalVideoBufferRetirement(void *source) {
 #if CC_PLATFORM == CC_PLATFORM_ANDROID
-    if (source == nullptr) return false;
+    if (source == nullptr || !androidVideo::hardwareBuffers().available()) return false;
     if (!_nativeVideoGLESState) {
         _nativeVideoGLESState = std::make_unique<NativeVideoGLESState>(this);
     }

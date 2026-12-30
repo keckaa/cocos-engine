@@ -54,7 +54,7 @@
 #include "profiler/Profiler.h"
 
 #if defined(VK_USE_PLATFORM_ANDROID_KHR)
-    #include <android/hardware_buffer.h>
+    #include "gfx-base/AndroidNativeVideo.h"
 
 static const uint32_t NATIVE_VIDEO_BLIT_VERTEX_SHADER[] =
     #include "NativeVideoBlit.vert.inc"
@@ -186,7 +186,7 @@ bool CCVKDevice::doInit(const DeviceInfo & /*info*/) {
     VK_CHECK(vkEnumerateDeviceExtensionProperties(_gpuContext->physicalDevice, nullptr, &availableExtensionCount, _gpuDevice->extensions.data()));
 
 #if defined(VK_USE_PLATFORM_ANDROID_KHR)
-    const bool supportsAndroidHardwareBuffer = isExtensionSupported(
+    const bool supportsAndroidHardwareBuffer = androidVideo::hardwareBuffers().available() && isExtensionSupported(
         VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME,
         _gpuDevice->extensions);
     const bool supportsSamplerYcbcrExtension = isExtensionSupported(
@@ -933,7 +933,7 @@ struct NativeVideoImportResource {
         if (imageView != VK_NULL_HANDLE) vkDestroyImageView(device, imageView, nullptr);
         if (image != VK_NULL_HANDLE) vkDestroyImage(device, image, nullptr);
         if (memory != VK_NULL_HANDLE) vkFreeMemory(device, memory, nullptr);
-        if (hardwareBuffer != nullptr) AHardwareBuffer_release(hardwareBuffer);
+        if (hardwareBuffer != nullptr) androidVideo::hardwareBuffers().release(hardwareBuffer);
     }
 };
 
@@ -969,7 +969,7 @@ struct CCVKDevice::NativeVideoVulkanState {
 
     ~NativeVideoVulkanState() {
         for (auto *buffer : retiredBuffers) {
-            if (buffer != nullptr) AHardwareBuffer_release(buffer);
+            if (buffer != nullptr) androidVideo::hardwareBuffers().release(buffer);
         }
     }
     uint64_t importCacheHits{0};
@@ -1036,7 +1036,7 @@ void CCVKDevice::clearAndroidVideoInFlight(uint32_t backBufferIndex) {
 }
 
 bool CCVKDevice::queueExternalVideoBufferRetirement(void *source) {
-    if (!_nativeVideoVulkanState || source == nullptr) return false;
+    if (!_nativeVideoVulkanState || !source || !androidVideo::hardwareBuffers().available()) return false;
     auto *buffer = static_cast<AHardwareBuffer *>(source);
     {
         std::lock_guard<std::mutex> lock(_nativeVideoVulkanState->retiredBuffersMutex);
@@ -1080,7 +1080,7 @@ void CCVKDevice::drainRetiredAndroidVideoBuffers() {
         }
         CC_LOG_INFO("[NativeVideoGPU] retired buffer drained buffer=%p importsRemoved=%zu",
                     static_cast<void *>(buffer), removed);
-        AHardwareBuffer_release(buffer);
+        androidVideo::hardwareBuffers().release(buffer);
     }
     if (!deferred.empty()) {
         std::lock_guard<std::mutex> lock(_nativeVideoVulkanState->retiredBuffersMutex);
@@ -1120,6 +1120,7 @@ bool CCVKDevice::processAndroidHardwareBuffer(const ExternalVideoFrame &frame, T
     if (!frame.isValid()
         || frame.sourceType != ExternalVideoFrameSource::ANDROID_HARDWARE_BUFFER
         || target == nullptr
+        || !androidVideo::hardwareBuffers().available()
         || !checkExtension(VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME)
         || vkGetAndroidHardwareBufferPropertiesANDROID == nullptr) {
         CC_LOG_WARNING("[NativeVideoGPU] AHardwareBuffer import unavailable");
@@ -1140,7 +1141,7 @@ bool CCVKDevice::processAndroidHardwareBuffer(const ExternalVideoFrame &frame, T
 
     auto *hardwareBuffer = static_cast<AHardwareBuffer *>(frame.source);
     AHardwareBuffer_Desc desc{};
-    AHardwareBuffer_describe(hardwareBuffer, &desc);
+    androidVideo::hardwareBuffers().describe(hardwareBuffer, &desc);
     if (desc.width == 0 || desc.height == 0
         || desc.width != frame.allocationWidth || desc.height != frame.allocationHeight
         || targetTexture->width != frame.visibleRect.width
@@ -1421,7 +1422,7 @@ bool CCVKDevice::processAndroidHardwareBuffer(const ExternalVideoFrame &frame, T
         imported = std::make_shared<NativeVideoImportResource>();
         imported->device = _gpuDevice->vkDevice;
         imported->pipeline = pipeline;
-        AHardwareBuffer_acquire(hardwareBuffer);
+        androidVideo::hardwareBuffers().acquire(hardwareBuffer);
         imported->hardwareBuffer = hardwareBuffer;
 
         VkExternalFormatANDROID imageExternalFormat{VK_STRUCTURE_TYPE_EXTERNAL_FORMAT_ANDROID};
@@ -1704,6 +1705,7 @@ bool CCVKDevice::processAndroidHardwareBuffer(const ExternalVideoFrame &frame, T
 bool CCVKDevice::processAndroidHardwareBufferLegacy(const ExternalVideoFrame &frame, Texture *target,
                                                     std::shared_ptr<const void> lifetime) {
     if (!frame.isValid()
+        || !androidVideo::hardwareBuffers().available()
         || !checkExtension(VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME)
         || vkGetAndroidHardwareBufferPropertiesANDROID == nullptr) {
         CC_LOG_WARNING("[NativeVideoGPU] AHardwareBuffer import unavailable");
@@ -1730,7 +1732,7 @@ bool CCVKDevice::processAndroidHardwareBufferLegacy(const ExternalVideoFrame &fr
 
     auto *hardwareBuffer = static_cast<AHardwareBuffer *>(frame.source);
     AHardwareBuffer_Desc desc{};
-    AHardwareBuffer_describe(hardwareBuffer, &desc);
+    androidVideo::hardwareBuffers().describe(hardwareBuffer, &desc);
     if (desc.width == 0 || desc.height == 0
         || desc.width != frame.allocationWidth || desc.height != frame.allocationHeight
         || (targetTexture != nullptr

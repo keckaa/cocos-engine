@@ -36,6 +36,7 @@
 
     #include "application/ApplicationManager.h"
     #include "base/Log.h"
+    #include "gfx-base/AndroidNativeVideo.h"
     #include "base/Scheduler.h"
     #include "engine/BaseEngine.h"
     #include "engine/EngineEvents.h"
@@ -261,7 +262,7 @@ private:
 
 std::shared_ptr<NativeVideoSurfaceTexture> NativeVideoSurfaceTexture::create(
     uint32_t width, uint32_t height) {
-    if (width == 0 || height == 0) return nullptr;
+    if (!androidVideo::isSupported() || width == 0 || height == 0) return nullptr;
     return NativeVideoSurfaceTexturePool::instance().acquire(width, height);
 }
 
@@ -270,15 +271,15 @@ NativeVideoSurfaceTexturePoolDiagnostics NativeVideoSurfaceTexture::poolDiagnost
 }
 
 void NativeVideoSurfaceTexture::initializePresentationTracking() {
-    std::ignore = NativeVideoPresentationGate::instance();
+    if (androidVideo::isSupported()) std::ignore = NativeVideoPresentationGate::instance();
 }
 
 bool NativeVideoSurfaceTexture::isPresentationAvailable() {
-    return NativeVideoPresentationGate::instance().isAvailable();
+    return androidVideo::isSupported() && NativeVideoPresentationGate::instance().isAvailable();
 }
 
 bool NativeVideoSurfaceTexture::waitForPresentationAvailable(int32_t timeoutMs) {
-    return NativeVideoPresentationGate::instance().waitUntilAvailable(timeoutMs);
+    return androidVideo::isSupported() && NativeVideoPresentationGate::instance().waitUntilAvailable(timeoutMs);
 }
 
 bool NativeVideoSurfaceTexture::initialize(uint32_t width, uint32_t height) {
@@ -539,6 +540,7 @@ bool NativeVideoSurfaceTexture::isValid() const {
 }
 
 bool NativeVideoSurfaceTexture::isSupported(bool requireESSL3) {
+    if (!androidVideo::isSupported()) return false;
     const char *extensions = reinterpret_cast<const char *>(glGetString(GL_EXTENSIONS));
     return hasExtension(extensions, "GL_OES_EGL_image_external")
         && (!requireESSL3
@@ -784,7 +786,8 @@ bool NativeVideoSurfaceTexture::updateTexture(uint64_t sequence) {
 }
 
 bool NativeVideoGLESImport::isSupported(EGLDisplay display, bool requireESSL3) {
-    if (display == EGL_NO_DISPLAY || eglGetNativeClientBufferANDROID == nullptr
+    if (!androidVideo::hardwareBuffers().available()
+        || display == EGL_NO_DISPLAY || eglGetNativeClientBufferANDROID == nullptr
         || eglCreateImageKHR == nullptr || eglDestroyImageKHR == nullptr
         || eglQueryString == nullptr
         || glEGLImageTargetTexture2DOES == nullptr) {
@@ -799,12 +802,12 @@ bool NativeVideoGLESImport::isSupported(EGLDisplay display, bool requireESSL3) {
 }
 
 bool NativeVideoGLESImport::validateHardwareBuffer(const ExternalVideoFrame &frame) {
-    if (!frame.isValid()
+    if (!frame.isValid() || !androidVideo::hardwareBuffers().available()
         || frame.sourceType != ExternalVideoFrameSource::ANDROID_HARDWARE_BUFFER) {
         return false;
     }
     AHardwareBuffer_Desc desc{};
-    AHardwareBuffer_describe(static_cast<AHardwareBuffer *>(frame.source), &desc);
+    androidVideo::hardwareBuffers().describe(static_cast<AHardwareBuffer *>(frame.source), &desc);
     return desc.width > 0 && desc.height > 0
         && desc.width == frame.allocationWidth && desc.height == frame.allocationHeight
         && (desc.usage & AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE) != 0;
@@ -813,12 +816,13 @@ bool NativeVideoGLESImport::validateHardwareBuffer(const ExternalVideoFrame &fra
 std::shared_ptr<NativeVideoGLESImport> NativeVideoGLESImport::create(
     EGLDisplay display, AHardwareBuffer *hardwareBuffer) {
     AHardwareBuffer_Desc desc{};
-    if (hardwareBuffer != nullptr) AHardwareBuffer_describe(hardwareBuffer, &desc);
+    if (!hardwareBuffer || !isSupported(display, false)) return nullptr;
+    androidVideo::hardwareBuffers().describe(hardwareBuffer, &desc);
     const ExternalVideoFrame fullFrame{
         hardwareBuffer, desc.width, desc.height,
         {0, 0, desc.width, desc.height},
     };
-    if (!isSupported(display, false) || !validateHardwareBuffer(fullFrame)) {
+    if (!validateHardwareBuffer(fullFrame)) {
         return nullptr;
     }
 
@@ -863,7 +867,7 @@ std::shared_ptr<NativeVideoGLESImport> NativeVideoGLESImport::create(
     imported->_texture = texture;
     imported->_width = desc.width;
     imported->_height = desc.height;
-    AHardwareBuffer_acquire(hardwareBuffer);
+    androidVideo::hardwareBuffers().acquire(hardwareBuffer);
     return imported;
 }
 
@@ -873,7 +877,7 @@ NativeVideoGLESImport::~NativeVideoGLESImport() {
         && eglDestroyImageKHR != nullptr) {
         eglDestroyImageKHR(_display, _image);
     }
-    if (_hardwareBuffer != nullptr) AHardwareBuffer_release(_hardwareBuffer);
+    if (_hardwareBuffer != nullptr) androidVideo::hardwareBuffers().release(_hardwareBuffer);
 }
 
 std::shared_ptr<NativeVideoGLESFrameSync> NativeVideoGLESFrameSync::create(
